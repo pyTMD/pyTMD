@@ -38,9 +38,9 @@ def download_nodes(N=324, cleanup=False):
         URL = pyTMD.utilities.URL.from_parts(HOST)
         URL.get(local=filepath.joinpath(matfile), verbose=True)
     except pyTMD.utilities.urllib2.URLError as exc:
-        pytest.xfail(exc.reason)
+        pytest.xfail(str(exc.reason))
     except pyTMD.utilities.urllib2.HTTPError as exc:
-        pytest.xfail(exc.reason)
+        pytest.xfail(str(exc.reason))
     # run tests
     yield
     # remove the node file

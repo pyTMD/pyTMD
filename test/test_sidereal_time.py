@@ -48,9 +48,9 @@ def test_usno_sidereal_time(method):
     try:
         results = url.load()
     except pyTMD.utilities.urllib2.URLError as exc:
-        pytest.xfail(exc.reason)
+        pytest.xfail(str(exc.reason))
     except pyTMD.utilities.urllib2.HTTPError as exc:
-        pytest.xfail(exc.reason)
+        pytest.xfail(str(exc.reason))
 
     # allocate for output validation data
     validation = {}

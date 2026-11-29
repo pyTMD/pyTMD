@@ -31,9 +31,9 @@ def test_noaa_stations():
         stations = pyTMD.io.NOAA.from_xml(url, xpath=xpath,
             namespaces=namespaces, stylesheet=stylesheet)
     except pyTMD.utilities.urllib2.URLError as exc:
-        pytest.xfail(exc.reason)
+        pytest.xfail(str(exc.reason))
     except pyTMD.utilities.urllib2.HTTPError as exc:
-        pytest.xfail(exc.reason)
+        pytest.xfail(str(exc.reason))
     except ValueError as exc:
         pytest.xfail(exc)
     # check that latitude and longitude columns are in list
@@ -45,9 +45,9 @@ def test_noaa_stations():
     try:
         df = pyTMD.io.NOAA.prediction_stations(active_only=False)
     except pyTMD.utilities.urllib2.URLError as exc:
-        pytest.xfail(exc.reason)
+        pytest.xfail(str(exc.reason))
     except pyTMD.utilities.urllib2.HTTPError as exc:
-        pytest.xfail(exc.reason)
+        pytest.xfail(str(exc.reason))
     # check that latitude and longitude columns are in list
     # note that the name is the index and not an available column
     expected_columns = ['ID', 'lat', 'long']
@@ -66,9 +66,9 @@ def test_noaa_active_stations():
         stations = pyTMD.io.NOAA.from_xml(url, xpath=xpath,
             namespaces=namespaces, stylesheet=stylesheet)
     except pyTMD.utilities.urllib2.URLError as exc:
-        pytest.xfail(exc.reason)
+        pytest.xfail(str(exc.reason))
     except pyTMD.utilities.urllib2.HTTPError as exc:
-        pytest.xfail(exc.reason)
+        pytest.xfail(str(exc.reason))
     except ValueError as exc:
         pytest.xfail(exc)
     # check that latitude and longitude columns are in list
@@ -79,9 +79,9 @@ def test_noaa_active_stations():
     try:
         df = pyTMD.io.NOAA.active_stations()
     except pyTMD.utilities.urllib2.HTTPError as exc:
-        pytest.xfail(exc.reason)
+        pytest.xfail(str(exc.reason))
     except pyTMD.utilities.urllib2.HTTPError as exc:
-        pytest.xfail(exc.reason)
+        pytest.xfail(str(exc.reason))
     # check that latitude and longitude columns are in list
     # note that the name is the index and not an available column
     expected_columns = ['ID', 'date_established', 'lat', 'long', 'state']
@@ -104,9 +104,9 @@ def test_noaa_harmonic_constituents():
         hcons = pyTMD.io.NOAA.from_xml(url, xpath=xpath,
             namespaces=namespaces).set_index('constNum')
     except pyTMD.utilities.urllib2.URLError as exc:
-        pytest.xfail(exc.reason)
+        pytest.xfail(str(exc.reason))
     except pyTMD.utilities.urllib2.HTTPError as exc:
-        pytest.xfail(exc.reason)
+        pytest.xfail(str(exc.reason))
     except ValueError as exc:
         pytest.xfail(exc)
     # check if the values match expected
@@ -151,9 +151,9 @@ def test_noaa_water_level():
         wlevel = pyTMD.io.NOAA.from_xml(url, xpath=xpath,
             namespaces=namespaces, parse_dates=['timeStamp'])
     except pyTMD.utilities.urllib2.URLError as exc:
-        pytest.xfail(exc.reason)
+        pytest.xfail(str(exc.reason))
     except pyTMD.utilities.urllib2.HTTPError as exc:
-        pytest.xfail(exc.reason)
+        pytest.xfail(str(exc.reason))
     except ValueError as exc:
         pytest.xfail(exc)
     expected_columns = sorted(['timeStamp', 'WL', 'sigma', 'I', 'L'])
@@ -170,9 +170,9 @@ def test_noaa_water_level():
         df = pyTMD.io.NOAA.water_level(api, stationId=station_id,
             beginDate=startdate, endDate=enddate)
     except pyTMD.utilities.urllib2.URLError as exc:
-        pytest.xfail(exc.reason)
+        pytest.xfail(str(exc.reason))
     except pyTMD.utilities.urllib2.HTTPError as exc:
-        pytest.xfail(exc.reason)
+        pytest.xfail(str(exc.reason))
     except ValueError as exc:
         pytest.xfail(exc)
     # check if the values match expected
