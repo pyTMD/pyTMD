@@ -226,9 +226,9 @@ def test_read_ocean_pole():
     try:
         Umap = pyTMD.io.IERS.open_dataset()
     except pyTMD.utilities.urllib2.URLError as exc:
-        pytest.xfail(exc.reason)
+        pytest.xfail(str(exc.reason))
     except pyTMD.utilities.urllib2.HTTPError as exc:
-        pytest.xfail(exc.reason)
+        pytest.xfail(str(exc.reason))
     # extract coefficients from IERS pole tide map
     U = Umap.interp(x=header['longitude'], y=header['latitude'])
     # compare with functional values
@@ -301,9 +301,9 @@ def test_ocean_pole_tide():
     try:
         Umap = pyTMD.io.IERS.open_dataset()
     except pyTMD.utilities.urllib2.URLError as exc:
-        pytest.xfail(exc.reason)
+        pytest.xfail(str(exc.reason))
     except pyTMD.utilities.urllib2.HTTPError as exc:
-        pytest.xfail(exc.reason)
+        pytest.xfail(str(exc.reason))
     # interpolate ocean pole tide map to coordinates
     U = Umap.interp(x=header['longitude'], y=header['latitude'])
 
