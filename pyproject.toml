@@ -106,7 +106,7 @@ dev = [
 "reduce_otis.py" = "pyTMD.datasets.reduce_otis:main"
 
 [tool.setuptools.packages.find]
-exclude = ["providers*", "run*", "test*"]
+exclude = ["doc*", "providers*", "run*", "test*"]
 
 [tool.pytest.ini_options]
 minversion = "6.0"

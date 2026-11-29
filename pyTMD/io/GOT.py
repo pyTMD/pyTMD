@@ -1,7 +1,7 @@
 #!/usr/bin/env python
 """
 GOT.py
-Written by Tyler Sutterley (04/2026)
+Written by Tyler Sutterley (11/2026)
 
 Reads ascii and netCDF4 files from Richard Ray's Goddard Ocean Tide (GOT) model
     https://earth.gsfc.nasa.gov/geo/data/ocean-tide-models
@@ -14,6 +14,7 @@ PYTHON DEPENDENCIES:
         https://docs.xarray.dev/en/stable/
 
 UPDATE HISTORY:
+    Updated 11/2026: modified netCDF4 reader to allow regional projected models
     Updated 04/2026: added lineage attributes to save model filename(s)
     Updated 03/2026: use numpy functions to convert from degrees to radians
     Updated 02/2026: make dataset accessor for GOT be a subaccessor from dataset
@@ -71,6 +72,7 @@ from __future__ import division, annotations
 
 import re
 import gzip
+import pyproj
 import pathlib
 import datetime
 import numpy as np
@@ -322,28 +324,48 @@ def open_got_netcdf(
         # read gzipped netCDF4 file
         f = gzip.open(input_file, "rb")
         tmp = xr.open_dataset(
-            f, mask_and_scale=True, decode_coords=False, chunks=chunks
+            f,
+            mask_and_scale=True,
+            decode_coords=False,
+            chunks=chunks,
         )
     else:
         tmp = xr.open_dataset(
-            input_file, mask_and_scale=True, decode_coords=False, chunks=chunks
+            input_file,
+            mask_and_scale=True,
+            decode_coords=False,
+            chunks=chunks,
         )
-    # extract constituent from attribute
-    cons = pyTMD.constituents._parse_name(tmp.attrs["Constituent"])
-    # create output xarray dataset for file
-    ds = xr.Dataset()
-    # assign coordinates
-    ds.coords["x"] = tmp.longitude
-    ds.coords["y"] = tmp.latitude
-    # calculate complex form of constituent oscillation
-    ds[cons] = tmp.amplitude * np.exp(-1j * np.radians(tmp.phase))
-    # rename dimensions
-    mapping_coords = dict(lon="x", lat="y")
-    ds = ds.rename(mapping_coords)
+    # check if dataset is a constituent file (or an auxiliary file)
+    if "Constituent" in tmp.attrs:
+        # create output xarray dataset for file
+        ds = xr.Dataset()
+        # extract constituent from attribute
+        cons = pyTMD.constituents._parse_name(tmp.attrs["Constituent"])
+        # calculate complex form of constituent oscillation
+        ds[cons] = tmp.amplitude * np.exp(-1j * np.radians(tmp.phase))
+        ds[cons].attrs["units"] = tmp["amplitude"].attrs.get("units")
+    else:
+        # create output xarray dataset for file and grab any
+        # ancillary variables (e.g. bathymetry, land-sea mask)
+        ds = xr.Dataset(
+            {i: tmp[i] for i, da in tmp.data_vars.items() if da.ndim >= 2}
+        )
+    # check if dataset uses x and y coordinates (e.g. regional models)
+    if ("x" not in tmp.variables) or ("y" not in tmp.variables):
+        # assign coordinates from latitude and longitude
+        ds.coords["x"] = tmp.longitude
+        ds.coords["y"] = tmp.latitude
+        # rename dimensions
+        mapping_coords = dict(lon="x", lat="y")
+        ds = ds.rename(mapping_coords)
+    # get coordinate reference system if specified
+    if "crs" in tmp.attrs:
+        crs = pyproj.CRS.from_user_input(tmp.attrs["crs"])
+        ds.attrs["crs"] = crs.to_wkt()
     # add attributes
-    ds.attrs["group"] = "z"
+    ds.attrs["group"] = tmp.attrs.get("group", "z")
     ds.attrs["lineage"] = pathlib.Path(input_file).name
-    ds[cons].attrs["units"] = tmp["amplitude"].attrs.get("units")
     # return xarray dataset
     return ds
 
