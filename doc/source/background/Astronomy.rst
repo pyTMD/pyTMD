@@ -122,7 +122,7 @@ The tide potential is a function of the position of the Sun and Moon with respec
 The complete movements of the three bodies in three dimensions are very complicated, and typically require the use of numerical :term:`ephemerides <Ephemerides>` :cite:p:`Pugh:2014di`.
 :cite:t:`Doodson:1921kt` described the approximate positions in terms of fundamental astronomical arguments.
 Each of these arguments can be accurately calculated using polynomial expansions of time :cite:p:`Meeus:1991vh,Simon:1994vo`.
-The rates of change of these arguments are the fundamental frequencies of the astronomical motions :cite:p:`Pugh:2014di,Kantha:2000vo`.
+The rates of change of these arguments are the fundamental frequencies of the astronomical motions :cite:p:`Pugh:2014di,Kantha:2000hh`.
 
 .. list-table:: Astronomical Arguments
     :header-rows: 1

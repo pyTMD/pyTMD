@@ -1,7 +1,7 @@
 #!/usr/bin/env python
 """
 OTIS.py
-Written by Tyler Sutterley (04/2026)
+Written by Tyler Sutterley (11/2026)
 
 Reads OTIS format tidal solutions provided by Oregon State University and ESR
     http://volkov.oce.orst.edu/tides/region.html
@@ -19,6 +19,7 @@ PYTHON DEPENDENCIES:
         https://docs.xarray.dev/en/stable/
 
 UPDATE HISTORY:
+    Updated 11/2026: fix reading and merging ATLAS-compact transport files
     Updated 04/2026: compact subaccessor should be to dataset
         added lineage attributes to save model filename(s)
     Updated 02/2026: make dataset and datatree accessors for OTIS
@@ -397,6 +398,7 @@ def open_atlas_dataset(
     group: str | None = "z",
     chunks: int | dict | str | None = None,
     use_mmap: bool = False,
+    eps: float = 1e-3,
     **kwargs,
 ):
     """
@@ -422,6 +424,8 @@ def open_atlas_dataset(
         Coerce output to specified chunks
     use_mmap: bool, default False
         Use memory mapping to read data
+    eps: float, default 1e-3
+        Tolerance for placing local solutions within the refined global grid
 
     Returns
     -------
@@ -432,22 +436,22 @@ def open_atlas_dataset(
     crs = kwargs.get("crs", 4326)
     # open grid file
     dsg, dtg = open_atlas_grid(grid_file, use_mmap=use_mmap)
-    ds1 = CompactDataset(dsg).combine_local(dtg, chunks=chunks)
+    ds1 = CompactDataset(dsg).combine_local(dtg, chunks=chunks, eps=eps)
     # add attributes
     ds1.attrs["crs"] = pyproj.CRS.from_user_input(crs).to_dict()
     # open model file(s)
     if group == "z":
         # elevations are returned as (z, localz)
         dsh, dth = open_atlas_elevation(model_file, use_mmap=use_mmap)
-        ds2 = CompactDataset(dsh).combine_local(dth, chunks=chunks)
+        ds2 = CompactDataset(dsh).combine_local(dth, chunks=chunks, eps=eps)
     elif group in ("u", "U"):
         # transports are returned as (u, v, localu, localv)
-        dsu, dtu, dsv, dtv = open_atlas_transport(model_file, use_mmap=use_mmap)
-        ds2 = CompactDataset(dsu).combine_local(dtu, chunks=chunks)
+        dsu, dsv, dtu, dtv = open_atlas_transport(model_file, use_mmap=use_mmap)
+        ds2 = CompactDataset(dsu).combine_local(dtu, chunks=chunks, eps=eps)
     elif group in ("v", "V"):
         # transports are returned as (u, v, localu, localv)
-        dsu, dtu, dsv, dtv = open_atlas_transport(model_file, use_mmap=use_mmap)
-        ds2 = CompactDataset(dsv).combine_local(dtv, chunks=chunks)
+        dsu, dsv, dtu, dtv = open_atlas_transport(model_file, use_mmap=use_mmap)
+        ds2 = CompactDataset(dsv).combine_local(dtv, chunks=chunks, eps=eps)
     # merge datasets
     ds = xr.merge([ds1, ds2], combine_attrs=combine_attrs, compat="override")
     # add attributes
@@ -1618,9 +1622,6 @@ def open_atlas_transport(
         # x and y coordinate spacing
         DX = (XLIM[1] - XLIM[0]) / NX
         DY = (YLIM[1] - YLIM[0]) / NY
-        # x and y coordinate spacing
-        DX = (XLIM[1] - XLIM[0]) / NX
-        DY = (YLIM[1] - YLIM[0]) / NY
         # create local x and y arrays
         X = np.linspace(XLIM[0] + DX / 2.0, XLIM[1] - DX / 2.0, NX)
         Y = np.linspace(YLIM[0] + DY / 2.0, YLIM[1] - DY / 2.0, NY)
@@ -1715,12 +1716,10 @@ def open_atlas_transport(
             )
             offset += 4 * 2 * NU
             # create local zonal transport
-            U = np.ma.zeros((NY, NX), dtype=np.complex64)
-            U.mask = np.ones((NY, NX), dtype=bool)
+            U = np.zeros((NU), dtype=np.complex64)
             # real and imaginary components of u transport
-            U.data.real[iuy - 1, iux - 1] = temp[:, 0]
-            U.data.imag[iuy - 1, iux - 1] = temp[:, 1]
-            U.mask[iuy - 1, iux - 1] = False
+            U.real[:] = temp[:, 0]
+            U.imag[:] = temp[:, 1]
             # skip 8 bytes
             offset += 8
             # read meridional transport for constituent
@@ -1736,19 +1735,13 @@ def open_atlas_transport(
             # skip 4 bytes
             offset += 4
             # create local meridional transport
-            V = np.ma.zeros((NY, NX), dtype=np.complex64)
-            V.mask = np.ones((NY, NX), dtype=bool)
+            V = np.zeros((NV), dtype=np.complex64)
             # real and imaginary components of v transport
-            V.data.real[ivy - 1, ivx - 1] = temp[:, 0]
-            V.data.imag[ivy - 1, ivx - 1] = temp[:, 1]
-            V.mask[ivy - 1, ivx - 1] = False
+            V.real[:] = temp[:, 0]
+            V.imag[:] = temp[:, 1]
             # store the data variables
-            lclu["data_vars"][field] = {}
-            lclu["data_vars"][field]["dims"] = ("y", "x")
-            lclu["data_vars"][field]["data"] = U
-            lclv["data_vars"][field] = {}
-            lclv["data_vars"][field]["dims"] = ("y", "x")
-            lclv["data_vars"][field]["data"] = V
+            lclu["data_vars"][field] = dict(data=U, dims="i")
+            lclv["data_vars"][field] = dict(data=V, dims="i")
         # convert to xarray Datasets from the data dictionaries
         dtu[name] = xr.Dataset.from_dict(lclu)
         dtv[name] = xr.Dataset.from_dict(lclv)
@@ -2205,6 +2198,7 @@ class CompactDataset:
         self,
         dtree: xr.DataTree,
         chunks: int | dict | str | None = None,
+        eps: float = 1e-3,
     ):
         """Combine ATLAS model solutions into a single xarray Dataset
 
@@ -2214,6 +2208,8 @@ class CompactDataset:
             Local ATLAS model solutions
         chunks: int, dict, str, or None, default None
             Coerce output to specified chunks
+        eps: float, default 1e-3
+            Tolerance added to absorb the precision of local grid limits
 
         Returns
         -------
@@ -2227,8 +2223,9 @@ class CompactDataset:
             # check if any model longitudes are -180:180
             X = local.x.where(local.x >= 0, local.x + 360.0, drop=False)
             # local indices in global model
-            indx = ((X - ds.x.min()) // self._dx).astype("i")
-            indy = ((local.y - ds.y.min()) // self._dy).astype("i")
+            # (include tolerance for float32 precision of local grid limits)
+            indx = np.floor((X - ds.x.min()) / self._dx + eps).astype("i")
+            indy = np.floor((local.y - ds.y.min()) / self._dy + eps).astype("i")
             # for each data variable in the global model
             for key in ds.data_vars.keys():
                 # check if data variable is in the local model

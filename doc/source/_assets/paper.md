@@ -62,7 +62,7 @@ Long-period ocean tides can independently be predicted assuming an "equilibrium 
 
 ## Pole Tides
 
-The Earth's rotation axis is inclined at an angle of 23.5 degrees to the celestial pole, which it rotates about every 26,000 years [@Kantha:2000vo]. Superimposed on this long-term precession, the rotation axis shifts due to nutation, Chandler wobble, annual variations, and other processes [@Desai:2002ev; @Wahr:1985gr]. Load and ocean pole tides are driven by these variations in the Earth's rotation axis, along with corresponding elastic responses and secondary effects [@Desai:2002ev; @Desai:2015jr; @Wahr:1985gr]. `pyTMD` follows IERS Conventions [@Petit:2010tp] to estimate load and ocean pole tide variations, which are based on @Desai:2002ev. The daily IERS polar motion "finals" are kept up-to-date using the `timescale` library [@Sutterley:2025cx]. 
+The Earth's rotation axis is inclined at an angle of 23.5 degrees to the celestial pole, which it rotates about every 26,000 years [@Kantha:2000hh]. Superimposed on this long-term precession, the rotation axis shifts due to nutation, Chandler wobble, annual variations, and other processes [@Desai:2002ev; @Wahr:1985gr]. Load and ocean pole tides are driven by these variations in the Earth's rotation axis, along with corresponding elastic responses and secondary effects [@Desai:2002ev; @Desai:2015jr; @Wahr:1985gr]. `pyTMD` follows IERS Conventions [@Petit:2010tp] to estimate load and ocean pole tide variations, which are based on @Desai:2002ev. The daily IERS polar motion "finals" are kept up-to-date using the `timescale` library [@Sutterley:2025cx]. 
 
 ## Solid Earth Tides
 
