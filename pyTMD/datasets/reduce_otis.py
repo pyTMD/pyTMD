@@ -1,7 +1,7 @@
 #!/usr/bin/env python
 """
 reduce_otis.py
-Written by Tyler Sutterley (08/2026)
+Written by Tyler Sutterley (11/2026)
 Read OTIS-format tidal files and reduce to a regional subset
 
 COMMAND LINE OPTIONS:
@@ -29,6 +29,7 @@ PROGRAM DEPENDENCIES:
     utilities.py: download and management utilities for syncing files
 
 UPDATE HISTORY:
+    Updated 11/2026: fix reading OTIS elevation files
     Updated 08/2026: use build_logger to handle logging to stream
     Updated 03/2026: use lower case for input function arguments
     Updated 12/2025: simplify function call signatures
@@ -126,7 +127,7 @@ def reduce_otis(
     else:
         # if reading a pure global solution
         dsg = pyTMD.io.OTIS.open_otis_grid(m["z"].grid_file)
-        dsz = pyTMD.io.OTIS.open_otis_grid(m["z"].model_file)
+        dsz = pyTMD.io.OTIS.open_otis_elevation(m["z"].model_file)
         dsu, dsv = pyTMD.io.OTIS.open_otis_transport(m["u"].model_file)
 
     # convert bounds to model coordinates
