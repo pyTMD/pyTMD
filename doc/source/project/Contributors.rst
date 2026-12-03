@@ -6,7 +6,7 @@ Contributors
 ============
 
 .. include:: ../../../CONTRIBUTORS.md
-    :parser: commonmark
+    :parser: myst_parser.sphinx_
 
 We also wish to acknowledge the contributions and comments from our JOSS editor Taher Chegini,
 and reviewers Romain Caneill and Guilherme Castel\ |atilde|\ o.

@@ -1,4 +1,4 @@
 .. _code-of-conduct:
 
 .. include:: ../../../CODE_OF_CONDUCT.md
-    :parser: commonmark
+    :parser: myst_parser.sphinx_

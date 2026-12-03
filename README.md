@@ -53,10 +53,10 @@ From PyPI:
 python3 -m pip install pyTMD
 ```
 
-To include all optional dependencies:
+To include all optional dependencies for running the example notebooks:
 
 ```bash
-python3 -m pip install pyTMD[all]
+python3 -m pip install pyTMD[jlab]
 ```
 
 Using `conda` or `mamba` from conda-forge:
@@ -98,7 +98,7 @@ cd pyTMD
 pixi run start
 ```
 
-This will automatically create the environment, install all dependencies, and launch JupyterLab in the [notebooks](./doc/source/notebooks/) directory.
+This will automatically create the environment, install all dependencies, and launch JupyterLab in the [notebooks](https://github.com/pyTMD/pyTMD/tree/main/doc/source/notebooks) directory.
 
 ## Dependencies
 
