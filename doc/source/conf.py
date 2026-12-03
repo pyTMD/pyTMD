@@ -91,6 +91,8 @@ extensions = [
     "sphinxarg.ext",
 ]
 
+# heading anchors for markdown links
+myst_heading_anchors = 3
 # use myst for notebooks
 source_suffix = {
     ".rst": "restructuredtext",

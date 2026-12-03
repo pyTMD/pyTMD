@@ -62,7 +62,6 @@ Issues = "https://github.com/pyTMD/pyTMD/issues"
 doc = [
     "docutils>=0.17",
     "graphviz",
-    "ipympl",
     "myst-nb",
     "numpydoc",
     "sphinx-autobuild",
@@ -71,9 +70,10 @@ doc = [
     "sphinx-design",
     "sphinx_rtd_theme",
 ]
-all = [
+jlab = [
     "cartopy",
     "ipyleaflet",
+    "ipympl",
     "ipywidgets",
     "jplephem",
     "jupyterlab",
@@ -87,6 +87,7 @@ dev = [
     "dask",
     "flake8",
     "gh",
+    "jplephem",
     "oct2py",
     "pytest>=4.6",
     "pytest-cov",
@@ -181,14 +182,15 @@ pyTMD = { path = ".", editable = true }
 
 [tool.pixi.environments]
 default = { solve-group = "default" }
-all = { features = ["all"], solve-group = "default" }
-aws = { features = ["all", "aws"], solve-group = "default" }
-dev = { features = ["all", "dev"], solve-group = "default" }
-doc = { features = ["all", "dev", "doc"], solve-group = "default" }
+jlab = { features = ["jlab"], solve-group = "default" }
+aws = { features = ["aws"], solve-group = "default" }
+dev = { features = ["dev"], solve-group = "default" }
+doc = { features = ["jlab", "dev", "doc"], solve-group = "default" }
 
-[tool.pixi.tasks.start]
+[tool.pixi.feature.jlab.tasks.start]
 cmd = "jupyter lab"
 cwd = "doc/source/notebooks"
+default-environment = "jlab"
 description = "Start JupyterLab in the notebooks directory"
 
 [tool.pixi.tasks.export-env]
@@ -269,9 +271,10 @@ scipy = ">=1.16.0"
 timescale = ">=0.1.1"
 xarray = "*"
 
-[tool.pixi.feature.all.dependencies]
+[tool.pixi.feature.jlab.dependencies]
 cartopy = "*"
 ipyleaflet = "*"
+ipympl = "*"
 ipywidgets = "*"
 jplephem = "*"
 jupyterlab = "*"
@@ -292,6 +295,7 @@ zarr = ">=3"
 dask = "*"
 flake8 = "*"
 gh = "*"
+jplephem = "*"
 oct2py = "*"
 pytest = "*"
 pytest-cov = "*"
@@ -300,7 +304,6 @@ pytest-xdist = "*"
 [tool.pixi.feature.doc.dependencies]
 docutils = ">=0.17"
 graphviz = "*"
-ipympl = "*"
 myst-nb = "*"
 numpydoc = "*"
 sphinx-autobuild = "*"
