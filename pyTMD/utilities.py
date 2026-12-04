@@ -16,6 +16,7 @@ PYTHON DEPENDENCIES:
 
 UPDATE HISTORY:
     Updated 12/2026: use packaging to compare dependency versions
+        fix url_split to handle more URL scheme cases
     Updated 11/2026: add optional tqdm progress bars for file transfers
     Updated 06/2026: can use an environment variable to set cache directory
         this overrides the default platform-specific cache directory
@@ -714,10 +715,21 @@ def url_split(s: str):
     s: str
         URL string
     """
-    head, tail = posixpath.split(str(s))
-    if head in ("http:", "https:", "ftp:", "s3:"):
-        return (s,)
-    elif head in ("", posixpath.sep):
+    # check that input is a string
+    s = str(s)
+    # keep the URL scheme and host together
+    result = urlparse(s)
+    if result.scheme and result.netloc:
+        # scheme and host from the original string
+        n = len(result.scheme) + len("://") + len(result.netloc)
+        if len(s) > n:
+            root, path = s[:n], s[n:]
+            return (root, *url_split(path))
+        else:
+            return (s,)
+    # split the remaining path
+    head, tail = posixpath.split(s)
+    if head in ("", posixpath.sep):
         return (tail,)
     return url_split(head) + (tail,)
 

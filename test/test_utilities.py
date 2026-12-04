@@ -34,22 +34,55 @@ def test_hash():
         assert TEST == "cea08f83d613ed8e1a81f3b3a9453721"
 
 
-def test_valid_url():
-    # test over some valid urls
-    URLS = [
+@pytest.mark.parametrize(
+    "URL",
+    [
         "https://arcticdata.io/",
         "http://www.esr.org/research/polar-tide-models",
         "s3://pytmd-scratch/CATS2008.zarr",
-    ]
-    for URL in URLS:
-        url = pyTMD.utilities.Path(URL).resolve()
-        assert pyTMD.utilities.is_valid_url(url)
-    # test over some file paths
-    PATHS = [
+    ],
+    ids=["https", "http", "s3"],
+)
+def test_valid_url(URL):
+    # test over some valid urls
+    url = pyTMD.utilities.Path(URL).resolve()
+    assert pyTMD.utilities.is_valid_url(url)
+
+
+@pytest.mark.parametrize(
+    "PATH",
+    [
         pathlib.PurePosixPath("/home/user/data/CATS2008/grid_CATS2008"),
         pathlib.PureWindowsPath("C://Users/user/data/CATS2008/grid_CATS2008"),
         _default_directory.joinpath("CATS2008", "grid_CATS2008"),
-    ]
-    for PATH in PATHS:
-        path = pyTMD.utilities.Path(PATH).resolve()
-        assert not pyTMD.utilities.is_valid_url(path)
+    ],
+)
+def test_invalid_url(PATH):
+    # test over some file paths
+    path = pyTMD.utilities.Path(PATH).resolve()
+    assert not pyTMD.utilities.is_valid_url(path)
+
+
+@pytest.mark.parametrize(
+    "URL",
+    [
+        "https://arcticdata.io/data/file.nc",
+        "ftp://ftp.example.org/pub/file.nc",
+        "s3://pytmd-scratch/CATS2008/grid_CATS2008",
+        "gs://pytmd-scratch/CATS2008/grid_CATS2008",
+        "gcs://pytmd-scratch/CATS2008/grid_CATS2008",
+        "az://container/CATS2008/grid_CATS2008",
+        "abfs://container/CATS2008/grid_CATS2008",
+    ],
+    ids=["https", "ftp", "s3", "gs", "gcs", "az", "abfs"],
+)
+def test_url_split(URL):
+    # scheme and host are kept together as the first component
+    parts = pyTMD.utilities.url_split(URL)
+    scheme, _, rest = URL.rpartition("://")
+    host, *paths = rest.split("/")
+    assert parts == (f"{scheme}://{host}", *paths)
+    # URLs are unchanged after resolving
+    url = pyTMD.utilities.Path(URL).resolve()
+    assert str(url) == URL
+    assert pyTMD.utilities.is_valid_url(url)

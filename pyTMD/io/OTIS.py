@@ -107,6 +107,8 @@ import warnings
 import numpy as np
 import xarray as xr
 import pyTMD.utilities
+from xarray.backends import BackendArray, BackendEntrypoint
+from xarray.core import indexing
 from .dataset import (
     combine_attrs,
     register_dataset_subaccessor,
@@ -116,6 +118,9 @@ from .dataset import (
 # attempt imports
 dask = pyTMD.utilities.import_dependency("dask")
 dask_available = pyTMD.utilities.dependency_available("dask")
+# will need fsspec if reading from URLs
+fsspec = pyTMD.utilities.import_dependency("fsspec")
+fsspec_available = pyTMD.utilities.dependency_available("fsspec")
 
 # suppress warnings
 warnings.filterwarnings("ignore", category=UserWarning)
@@ -134,6 +139,9 @@ __all__ = [
     "open_atlas_transport",
     "read_raw_binary",
     "write_raw_binary",
+    "RangeReader",
+    "OTISBackendEntrypoint",
+    "ATLASBackendEntrypoint",
     "OTISDataset",
     "OTISDataTree",
     "CompactDataset",
@@ -357,8 +365,6 @@ def open_otis_dataset(
             - ``'V'``: meridional depth-averaged transport
     crs: int, str or dict, default 4326
         Coordinate reference system for the model data
-    use_mmap: bool, default False
-        Use memory mapping to read data
 
     Returns
     -------
@@ -396,9 +402,10 @@ def open_atlas_dataset(
     model_file: str | pathlib.Path,
     grid_file: str | pathlib.Path,
     group: str | None = "z",
+    combine: bool = True,
     chunks: int | dict | str | None = None,
-    use_mmap: bool = False,
     eps: float = 1e-3,
+    bounds: list | np.ndarray | None = None,
     **kwargs,
 ):
     """
@@ -418,14 +425,25 @@ def open_atlas_dataset(
             - ``'U'``: zonal depth-averaged transport
             - ``'v'``: meridional currents
             - ``'V'``: meridional depth-averaged transport
+    combine: bool, default True
+        Combine the global and local solutions on the refined grid
+
+        If ``False``, return the global solutions only
     crs: int, str or dict, default 4326
         Coordinate reference system for the model data
     chunks: int, dict, str, or None, default None
         Coerce output to specified chunks
-    use_mmap: bool, default False
-        Use memory mapping to read data
     eps: float, default 1e-3
         Tolerance for placing local solutions within the refined global grid
+    bounds: list, np.ndarray or None, default None
+        Bounding box (``xmin``, ``xmax``, ``ymin``, ``ymax``) to read
+
+        Only the global solution and the local solutions within the
+        bounds are read and combined
+
+        Combining the full model (without ``bounds``) reads all of the data
+    storage_options: dict or None, default None
+        Options passed to ``fsspec`` when files are URLs
 
     Returns
     -------
@@ -434,27 +452,36 @@ def open_atlas_dataset(
     """
     # default coordinate reference system
     crs = kwargs.get("crs", 4326)
+    # options for combining global and local solutions
+    combine_options = dict(chunks=chunks, eps=eps, bounds=bounds)
+    # options for opening files
+    options = dict(storage_options=kwargs.get("storage_options"))
     # open grid file
-    dsg, dtg = open_atlas_grid(grid_file, use_mmap=use_mmap)
-    ds1 = CompactDataset(dsg).combine_local(dtg, chunks=chunks, eps=eps)
-    # add attributes
-    ds1.attrs["crs"] = pyproj.CRS.from_user_input(crs).to_dict()
+    ds1, dt1 = open_atlas_grid(grid_file, **options)
     # open model file(s)
     if group == "z":
         # elevations are returned as (z, localz)
-        dsh, dth = open_atlas_elevation(model_file, use_mmap=use_mmap)
-        ds2 = CompactDataset(dsh).combine_local(dth, chunks=chunks, eps=eps)
+        ds2, dt2 = open_atlas_elevation(model_file, **options)
     elif group in ("u", "U"):
         # transports are returned as (u, v, localu, localv)
-        dsu, dsv, dtu, dtv = open_atlas_transport(model_file, use_mmap=use_mmap)
-        ds2 = CompactDataset(dsu).combine_local(dtu, chunks=chunks, eps=eps)
+        ds2, _, dt2, _ = open_atlas_transport(model_file, **options)
     elif group in ("v", "V"):
         # transports are returned as (u, v, localu, localv)
-        dsu, dsv, dtu, dtv = open_atlas_transport(model_file, use_mmap=use_mmap)
-        ds2 = CompactDataset(dsv).combine_local(dtv, chunks=chunks, eps=eps)
-    # merge datasets
-    ds = xr.merge([ds1, ds2], combine_attrs=combine_attrs, compat="override")
+        _, ds2, _, dt2 = open_atlas_transport(model_file, **options)
+    # combine local and global solutions
+    if combine:
+        # grid and model are on the same refined grid
+        ds1 = CompactDataset(ds1).combine_local(dt1, **combine_options)
+        ds2 = CompactDataset(ds2).combine_local(dt2, **combine_options)
+        ds = xr.merge(
+            [ds1, ds2], combine_attrs=combine_attrs, compat="override"
+        )
+    else:
+        # treat as OTIS model and drop local solutions
+        # interpolate global grid variables to u and v nodes
+        ds = OTISDataset(ds1).merge(ds2, group=group)
     # add attributes
+    ds.attrs["crs"] = pyproj.CRS.from_user_input(crs).to_dict()
     ds.attrs["group"] = group.upper() if group in ("u", "v") else group
     # return xarray dataset
     return ds
@@ -535,11 +562,13 @@ def open_tmd3_dataset(
 def open_otis_grid(
     input_file: str | pathlib.Path,
     chunks: int | dict | str | None = None,
-    use_mmap: bool = False,
     **kwargs,
 ):
     """
     Open OTIS model grid files
+
+    Variables are read lazily: data are only read from the file
+    for the parts of the grid that are accessed
 
     Parameters
     ----------
@@ -547,139 +576,19 @@ def open_otis_grid(
         Input OTIS grid file
     chunks: int, dict, str, or None, default None
         Coerce output to specified chunks
-    use_mmap: bool, default False
-        Use memory mapping to read data
+    storage_options: dict or None, default None
+        Options passed to ``fsspec`` when ``input_file`` is a URL
 
     Returns
     -------
     ds: xarray.Dataset
         OTIS grid data
     """
-    # tilde-expand input file
-    input_file = pyTMD.utilities.Path(input_file).resolve()
-    if isinstance(input_file, pathlib.Path) and not input_file.exists():
-        raise FileNotFoundError(f"File not found: {input_file}")
-    # set initial offset (skip 4 bytes)
-    offset = 4
-    # read data as big endian
-    # get model dimensions
-    nx, ny = read_raw_binary(
-        input_file,
-        dtype=np.dtype(">i4"),
-        shape=(2,),
-        use_mmap=use_mmap,
-        offset=offset,
-    )
-    offset += 2 * 4
-    # extract x and y limits (could be latitude and longitude)
-    ylim = read_raw_binary(
-        input_file,
-        dtype=np.dtype(">f4"),
-        shape=(2,),
-        use_mmap=use_mmap,
-        offset=offset,
-    )
-    offset += 2 * 4
-    xlim = read_raw_binary(
-        input_file,
-        dtype=np.dtype(">f4"),
-        shape=(2,),
-        use_mmap=use_mmap,
-        offset=offset,
-    )
-    offset += 2 * 4
-    # read dt from file
-    (dt,) = read_raw_binary(
-        input_file,
-        dtype=np.dtype(">f4"),
-        shape=(1,),
-        use_mmap=use_mmap,
-        offset=offset,
-    )
-    offset += 4
-    # convert longitudinal limits (if x == longitude)
-    if (xlim[0] < 0) & (xlim[1] < 0) & (dt > 0):
-        xlim += 360.0
-    # grid bounding box (xmin, xmax, ymin, ymax)
-    bounds = np.array([*xlim, *ylim], dtype=">f4")
-    # x and y coordinate spacing
-    dx = (xlim[1] - xlim[0]) / nx
-    dy = (ylim[1] - ylim[0]) / ny
-    # create x and y arrays arrays
-    x = np.linspace(xlim[0] + dx / 2.0, xlim[1] - dx / 2.0, nx)
-    y = np.linspace(ylim[0] + dy / 2.0, ylim[1] - dy / 2.0, ny)
-    # read nob from file
-    (nob,) = read_raw_binary(
-        input_file,
-        dtype=np.dtype(">i4"),
-        shape=(1,),
-        use_mmap=use_mmap,
-        offset=offset,
-    )
-    offset += 4
-    # skip 8 bytes
-    offset += 8
-    # read iob from file
-    if nob == 0:
-        iob = []
-        offset += 4
-    else:
-        iob = read_raw_binary(
-            input_file,
-            dtype=">i4",
-            shape=(nob, 2),
-            use_mmap=use_mmap,
-            offset=offset,
-            order="C",
-        )
-        offset += 2 * 4 * nob
-    # skip 8 bytes
-    offset += 8
-    # read hz matrix
-    hz = read_raw_binary(
-        input_file,
-        dtype=">f4",
-        shape=(ny, nx),
-        use_mmap=use_mmap,
-        offset=offset,
-        order="C",
-    )
-    offset += 4 * nx * ny
-    # skip 8 bytes
-    offset += 8
-    # read mz matrix (1: wet point, 0: dry point)
-    mz = read_raw_binary(
-        input_file,
-        dtype=">i4",
-        shape=(ny, nx),
-        use_mmap=use_mmap,
-        offset=offset,
-        order="C",
-    )
-    offset += 4 * nx * ny
-    # update mask for cases where bathymetry is zero or negative
-    mz = np.minimum(mz, (hz > 0))
-    # data dictionary
-    grid = dict(dims=("y", "x"), coords={}, data_vars={})
-    grid["coords"]["y"] = dict(data=y.copy(), dims="y")
-    grid["coords"]["x"] = dict(data=x.copy(), dims="x")
-    for field in ["bathymetry", "mask"]:
-        grid["data_vars"][field] = dict(dims=("y", "x"))
-    # store the data
-    grid["data_vars"]["bathymetry"]["data"] = hz
-    grid["data_vars"]["mask"]["data"] = mz
-    # convert to xarray Dataset from the data dictionary
-    ds = xr.Dataset.from_dict(grid)
+    reader = _open_reader(input_file, **kwargs)
+    ds, _ = _otis_grid(reader)
     # coerce to specified chunks
     if chunks is not None:
         ds = ds.chunk(chunks)
-    # add attributes
-    ds.attrs["dt"] = dt.copy()
-    ds.attrs["iob"] = iob.copy()
-    ds.attrs["bounds"] = bounds.copy()
-    ds.attrs["lineage"] = pathlib.Path(input_file).name
-    for field in ["mask", "bathymetry"]:
-        ds[field].attrs.update(_attributes["z"][field])
     # return xarray dataset
     return ds
 
@@ -688,11 +597,14 @@ def open_otis_grid(
 def open_otis_elevation(
     input_file: str | pathlib.Path,
     chunks: int | dict | str | None = None,
-    use_mmap: bool = False,
+    auto_complex: bool = True,
     **kwargs,
 ):
     """
     Read OTIS tidal elevation files
+
+    Variables are read lazily: data are only read from the file
+    for the parts of the grid that are accessed
 
     Parameters
     ----------
@@ -700,105 +612,24 @@ def open_otis_elevation(
         Input OTIS elevation file
     chunks: int, dict, str, or None, default None
         Coerce output to specified chunks
-    use_mmap: bool, default False
-        Use memory mapping to read data
+    auto_complex: bool, default True
+        Return constituents as complex values
+
+        If ``False``, return the stored real and imaginary components
+        along a trailing ``ri`` dimension
+    storage_options: dict or None, default None
+        Options passed to ``fsspec`` when ``input_file`` is a URL
 
     Returns
     -------
     ds: xarray.Dataset
         OTIS tidal elevation data
     """
-    # tilde-expand input file
-    input_file = pyTMD.utilities.Path(input_file).resolve()
-    if isinstance(input_file, pathlib.Path) and not input_file.exists():
-        raise FileNotFoundError(f"File not found: {input_file}")
-    # set initial offset
-    offset = 0
-    # read data as big endian
-    ll, nx, ny, nc = read_raw_binary(
-        input_file,
-        dtype=np.dtype(">i4"),
-        shape=(4,),
-        use_mmap=use_mmap,
-        offset=offset,
-    )
-    offset += 4 * 4
-    # offset for x and y limits
-    ylim = read_raw_binary(
-        input_file,
-        dtype=np.dtype(">f4"),
-        shape=(2,),
-        use_mmap=use_mmap,
-        offset=offset,
-    )
-    offset += 2 * 4
-    xlim = read_raw_binary(
-        input_file,
-        dtype=np.dtype(">f4"),
-        shape=(2,),
-        use_mmap=use_mmap,
-        offset=offset,
-    )
-    offset += 2 * 4
-    # grid bounding box (xmin, xmax, ymin, ymax)
-    bounds = np.array([*xlim, *ylim], dtype=">f4")
-    # x and y coordinate spacing
-    dx = (xlim[1] - xlim[0]) / nx
-    dy = (ylim[1] - ylim[0]) / ny
-    # create x and y arrays arrays
-    x = np.linspace(xlim[0] + dx / 2.0, xlim[1] - dx / 2.0, nx)
-    y = np.linspace(ylim[0] + dy / 2.0, ylim[1] - dy / 2.0, ny)
-    # read constituent name
-    constituents = read_raw_binary(
-        input_file,
-        dtype="|S4",
-        shape=(nc,),
-        use_mmap=use_mmap,
-        offset=offset,
-        order="C",
-    )
-    # add to offset
-    offset += int(nc) * 4
-    # data dictionary
-    h = dict(dims=("y", "x"), coords={}, data_vars={})
-    h["coords"]["y"] = dict(data=y.copy(), dims="y")
-    h["coords"]["x"] = dict(data=x.copy(), dims="x")
-    # read constituents from file
-    for ic in range(nc):
-        # get constituent name
-        field = constituents[ic].decode("utf8").rstrip()
-        h["data_vars"][field] = dict(dims=("y", "x"))
-        # skip records to constituent
-        offset += 8
-        # read elevations for constituent
-        temp = read_raw_binary(
-            input_file,
-            dtype=">f4",
-            shape=(ny, nx, 2),
-            use_mmap=use_mmap,
-            offset=offset,
-            order="C",
-        )
-        # real and imaginary components of elevation
-        Z = np.ma.array(temp[:, :, 0] + 1j * temp[:, :, 1])
-        # update mask for nan values
-        Z.mask = np.isnan(Z.data) | (np.abs(Z.data) == 0)
-        # replace masked values with fill value
-        Z.data[Z.mask] = Z.fill_value
-        # store the data
-        h["data_vars"][field]["data"] = Z
-        # skip to next constituent
-        offset += 4 * 2 * nx * ny
-    # convert to xarray Dataset from the data dictionary
-    ds = xr.Dataset.from_dict(h)
+    reader = _open_reader(input_file, **kwargs)
+    ds, _ = _otis_elevation(reader, auto_complex=auto_complex)
     # coerce to specified chunks
     if chunks is not None:
         ds = ds.chunk(chunks)
-    # add attributes
-    ds.attrs["bounds"] = bounds.copy()
-    ds.attrs["lineage"] = pathlib.Path(input_file).name
-    for field in ds.data_vars:
-        ds[field].attrs.update(_attributes["z"]["elevation"])
     # return xarray dataset
     return ds
 
@@ -807,11 +638,14 @@ def open_otis_elevation(
 def open_otis_transport(
     input_file: str | pathlib.Path,
     chunks: int | dict | str | None = None,
-    use_mmap: bool = False,
+    auto_complex: bool = True,
     **kwargs,
 ):
     """
     Read OTIS tidal transport files
+
+    Variables are read lazily: data are only read from the file
+    for the parts of the grid that are accessed
 
     Parameters
     ----------
@@ -819,8 +653,13 @@ def open_otis_transport(
         Input OTIS transport file
     chunks: int, dict, str, or None, default None
         Coerce output to specified chunks
-    use_mmap: bool, default False
-        Use memory mapping to read data
+    auto_complex: bool, default True
+        Return constituents as complex values
+
+        If ``False``, return the stored real and imaginary components
+        along a trailing ``ri`` dimension
+    storage_options: dict or None, default None
+        Options passed to ``fsspec`` when ``input_file`` is a URL
 
     Returns
     -------
@@ -829,111 +668,12 @@ def open_otis_transport(
     dsv: xarray.Dataset
         OTIS meridional tidal transport data
     """
-    # tilde-expand input file
-    input_file = pyTMD.utilities.Path(input_file).resolve()
-    if isinstance(input_file, pathlib.Path) and not input_file.exists():
-        raise FileNotFoundError(f"File not found: {input_file}")
-    # set initial offset
-    offset = 0
-    # read data as big endian
-    ll, nx, ny, nc = read_raw_binary(
-        input_file,
-        dtype=np.dtype(">i4"),
-        shape=(4,),
-        use_mmap=use_mmap,
-        offset=offset,
-    )
-    offset += 4 * 4
-    # offset for x and y limits
-    ylim = read_raw_binary(
-        input_file,
-        dtype=np.dtype(">f4"),
-        shape=(2,),
-        use_mmap=use_mmap,
-        offset=offset,
-    )
-    offset += 2 * 4
-    xlim = read_raw_binary(
-        input_file,
-        dtype=np.dtype(">f4"),
-        shape=(2,),
-        use_mmap=use_mmap,
-        offset=offset,
-    )
-    offset += 2 * 4
-    # grid bounding box (xmin, xmax, ymin, ymax)
-    bounds = np.array([*xlim, *ylim], dtype=">f4")
-    # x and y coordinate spacing
-    dx = (xlim[1] - xlim[0]) / nx
-    dy = (ylim[1] - ylim[0]) / ny
-    # create x and y arrays arrays
-    x = np.linspace(xlim[0] + dx / 2.0, xlim[1] - dx / 2.0, nx)
-    y = np.linspace(ylim[0] + dy / 2.0, ylim[1] - dy / 2.0, ny)
-    # read constituents from file
-    constituents = read_raw_binary(
-        input_file,
-        dtype="|S4",
-        shape=(nc,),
-        use_mmap=use_mmap,
-        offset=offset,
-        order="C",
-    )
-    # add to offset
-    offset += int(nc) * 4
-    # u and v dictionaries
-    u = dict(dims=("y", "x"), coords={}, data_vars={})
-    v = dict(dims=("y", "x"), coords={}, data_vars={})
-    u["coords"]["y"] = dict(data=y.copy(), dims="y")
-    u["coords"]["x"] = dict(data=x - dx / 2.0, dims="x")
-    v["coords"]["y"] = dict(data=y - dy / 2.0, dims="y")
-    v["coords"]["x"] = dict(data=x.copy(), dims="x")
-    # read constituents from file
-    for ic in range(nc):
-        # get constituent name
-        field = constituents[ic].decode("utf8").rstrip()
-        u["data_vars"][field] = dict(dims=("y", "x"))
-        v["data_vars"][field] = dict(dims=("y", "x"))
-        # skip records to constituent
-        offset += 8
-        # read elevations for constituent
-        temp = read_raw_binary(
-            input_file,
-            dtype=">f4",
-            shape=(ny, nx, 4),
-            use_mmap=use_mmap,
-            offset=offset,
-            order="C",
-        )
-        # real and imaginary components of transport
-        U = np.ma.array(temp[:, :, 0] + 1j * temp[:, :, 1])
-        V = np.ma.array(temp[:, :, 2] + 1j * temp[:, :, 3])
-        # update mask for nan values
-        U.mask = np.isnan(U.data) | (np.abs(U.data) == 0)
-        V.mask = np.isnan(V.data) | (np.abs(V.data) == 0)
-        # replace masked values with fill value
-        U.data[U.mask] = U.fill_value
-        V.data[V.mask] = V.fill_value
-        # store the data
-        u["data_vars"][field]["data"] = U
-        v["data_vars"][field]["data"] = V
-        # skip to next constituent
-        offset += 4 * 4 * nx * ny
-    # convert to xarray Datasets from the data dictionaries
-    dsu = xr.Dataset.from_dict(u)
-    dsv = xr.Dataset.from_dict(v)
+    reader = _open_reader(input_file, **kwargs)
+    dsu, dsv, _ = _otis_transport(reader, auto_complex=auto_complex)
     # coerce to specified chunks
     if chunks is not None:
         dsu = dsu.chunk(chunks)
         dsv = dsv.chunk(chunks)
-    # add attributes
-    dsu.attrs["bounds"] = bounds.copy()
-    dsv.attrs["bounds"] = bounds.copy()
-    dsu.attrs["lineage"] = pathlib.Path(input_file).name
-    dsv.attrs["lineage"] = pathlib.Path(input_file).name
-    for field in dsu.data_vars:
-        dsu[field].attrs.update(_attributes["u"]["transport"])
-    for field in dsv.data_vars:
-        dsv[field].attrs.update(_attributes["v"]["transport"])
     # return xarray datasets
     return dsu, dsv
 
@@ -941,18 +681,20 @@ def open_otis_transport(
 # PURPOSE: read ATLAS-compressed grid files
 def open_atlas_grid(
     input_file: str | pathlib.Path,
-    use_mmap: bool = False,
     **kwargs,
 ):
     """
     Open ATLAS-compressed model grid files
 
+    Variables are read lazily: data are only read from the file
+    for the parts of the grid and the local solutions that are accessed
+
     Parameters
     ----------
     input_file: str or pathlib.Path
         Input ATLAS grid file
-    use_mmap: bool, default False
-        Use memory mapping to read data
+    storage_options: dict or None, default None
+        Options passed to ``fsspec`` when ``input_file`` is a URL
 
     Returns
     -------
@@ -961,248 +703,17 @@ def open_atlas_grid(
     dtree: xarray.DataTree
         Local ATLAS grid solutions
     """
-    # tilde-expand input file
-    input_file = pyTMD.utilities.Path(input_file).resolve()
-    if isinstance(input_file, pathlib.Path) and not input_file.exists():
-        raise FileNotFoundError(f"File not found: {input_file}")
-    # get file information
-    file_info = input_file.stat()
-    # set initial offset (skip 4 bytes)
-    offset = 4
-    # read data as big endian
-    # get model dimensions
-    nx, ny = read_raw_binary(
-        input_file,
-        dtype=np.dtype(">i4"),
-        shape=(2,),
-        use_mmap=use_mmap,
-        offset=offset,
-    )
-    offset += 2 * 4
-    # extract x and y limits (could be latitude and longitude)
-    ylim = read_raw_binary(
-        input_file,
-        dtype=np.dtype(">f4"),
-        shape=(2,),
-        use_mmap=use_mmap,
-        offset=offset,
-    )
-    offset += 2 * 4
-    xlim = read_raw_binary(
-        input_file,
-        dtype=np.dtype(">f4"),
-        shape=(2,),
-        use_mmap=use_mmap,
-        offset=offset,
-    )
-    offset += 2 * 4
-    # read dt from file
-    (dt,) = read_raw_binary(
-        input_file,
-        dtype=np.dtype(">f4"),
-        shape=(1,),
-        use_mmap=use_mmap,
-        offset=offset,
-    )
-    offset += 4
-    # grid bounding box (xmin, xmax, ymin, ymax)
-    bounds = np.array([*xlim, *ylim], dtype=">f4")
-    # x and y coordinate spacing
-    dx = (xlim[1] - xlim[0]) / nx
-    dy = (ylim[1] - ylim[0]) / ny
-    # create x and y arrays
-    x = np.linspace(xlim[0] + dx / 2.0, xlim[1] - dx / 2.0, nx)
-    y = np.linspace(ylim[0] + dy / 2.0, ylim[1] - dy / 2.0, ny)
-    # read nob from file
-    (nob,) = read_raw_binary(
-        input_file,
-        dtype=np.dtype(">i4"),
-        shape=(1,),
-        use_mmap=use_mmap,
-        offset=offset,
-    )
-    offset += 4
-    # skip 8 bytes
-    offset += 8
-    # read iob from file
-    if nob == 0:
-        iob = []
-        offset += 4
-    else:
-        iob = read_raw_binary(
-            input_file,
-            dtype=">i4",
-            shape=(nob, 2),
-            use_mmap=use_mmap,
-            offset=offset,
-            order="C",
-        )
-        offset += 2 * 4 * nob
-    # skip 8 bytes
-    offset += 8
-    # read hz matrix
-    hz = read_raw_binary(
-        input_file,
-        dtype=">f4",
-        shape=(ny, nx),
-        use_mmap=use_mmap,
-        offset=offset,
-        order="C",
-    )
-    offset += 4 * nx * ny
-    # skip 8 bytes
-    offset += 8
-    # read mz matrix (1: wet point, 0: dry point)
-    mz = read_raw_binary(
-        input_file,
-        dtype=">i4",
-        shape=(ny, nx),
-        use_mmap=use_mmap,
-        offset=offset,
-        order="C",
-    )
-    offset += 4 * nx * ny
-    # update mask for cases where bathymetry is zero or negative
-    mz = np.minimum(mz, (hz > 0))
-    # skip 8 bytes
-    offset += 8
-    # read pmask matrix
-    pmask = read_raw_binary(
-        input_file,
-        dtype=">i4",
-        shape=(ny, nx),
-        use_mmap=use_mmap,
-        offset=offset,
-        order="C",
-    )
-    offset += 4 * nx * ny
-    # skip 8 bytes
-    offset += 8
-
-    # data dictionary
-    grid = dict(dims=("y", "x"), coords={}, data_vars={})
-    grid["coords"]["y"] = dict(data=y.copy(), dims="y")
-    grid["coords"]["x"] = dict(data=x.copy(), dims="x")
-    for field in ["bathymetry", "mask", "local"]:
-        grid["data_vars"][field] = dict(dims=("y", "x"))
-    # store the data
-    grid["data_vars"]["bathymetry"]["data"] = hz
-    grid["data_vars"]["mask"]["data"] = mz
-    grid["data_vars"]["local"]["data"] = pmask
-    # convert to xarray Dataset from the data dictionary
-    ds = xr.Dataset.from_dict(grid)
-    # add attributes
-    ds.attrs["dt"] = dt.copy()
-    ds.attrs["iob"] = iob.copy()
-    ds.attrs["bounds"] = bounds.copy()
-    ds.attrs["lineage"] = pathlib.Path(input_file).name
-    for field in ["mask", "bathymetry"]:
-        ds[field].attrs.update(_attributes["z"][field])
-
-    # read local models
-    nmod = 0
-    dtree = xr.DataTree()
-    # while the file position is not at the end of file
-    while offset < file_info.st_size:
-        # add 1 to number of models
-        nmod += 1
-        # get local model dimensions
-        # and number of valid depth indices
-        NX, NY, ND = read_raw_binary(
-            input_file,
-            dtype=np.dtype(">i4"),
-            shape=(3,),
-            use_mmap=use_mmap,
-            offset=offset,
-        )
-        offset += 3 * 4
-        # extract local x and y limits
-        YLIM = read_raw_binary(
-            input_file,
-            dtype=np.dtype(">f4"),
-            shape=(2,),
-            use_mmap=use_mmap,
-            offset=offset,
-        ).astype(">f8")
-        offset += 2 * 4
-        XLIM = read_raw_binary(
-            input_file,
-            dtype=np.dtype(">f4"),
-            shape=(2,),
-            use_mmap=use_mmap,
-            offset=offset,
-        ).astype(">f8")
-        offset += 2 * 4
-        # local bounding box (xmin, xmax, ymin, ymax)
-        BOUNDS = np.array([*XLIM, *YLIM], dtype=">f4")
-        # x and y coordinate spacing
-        DX = (XLIM[1] - XLIM[0]) / NX
-        DY = (YLIM[1] - YLIM[0]) / NY
-        # create local x and y arrays
-        X = np.linspace(XLIM[0] + DX / 2.0, XLIM[1] - DX / 2.0, NX)
-        Y = np.linspace(YLIM[0] + DY / 2.0, YLIM[1] - DY / 2.0, NY)
-        # extract region name
-        temp = read_raw_binary(
-            input_file,
-            dtype="|S4",
-            shape=(5,),
-            use_mmap=use_mmap,
-            offset=offset,
-            order="C",
-        )
-        name = b"".join(temp).decode("utf8").strip()
-        offset += 5 * 4
-        # skip 8 bytes
-        offset += 8
-        # extract local valid indices
-        indx = read_raw_binary(
-            input_file,
-            dtype=np.dtype(">i4"),
-            shape=(ND,),
-            use_mmap=use_mmap,
-            offset=offset,
-        )
-        offset += 4 * ND
-        indy = read_raw_binary(
-            input_file,
-            dtype=np.dtype(">i4"),
-            shape=(ND,),
-            use_mmap=use_mmap,
-            offset=offset,
-        )
-        offset += 4 * ND
-        # reduce coordinates to valid points
-        gridx, gridy = np.meshgrid(X, Y)
-        XD = gridx[indy - 1, indx - 1]
-        YD = gridy[indy - 1, indx - 1]
-        # skip 8 bytes
-        offset += 8
-        # extract depth for valid points
-        depth = read_raw_binary(
-            input_file,
-            dtype=np.dtype(">f4"),
-            shape=(ND,),
-            use_mmap=use_mmap,
-            offset=offset,
-            order="C",
-        )
-        offset += 4 * ND
-        # skip 8 bytes
-        offset += 8
-        # save to dictionary
-        local = dict(dims=("i",), coords={}, data_vars={})
-        local["data_vars"]["y"] = dict(data=YD.copy(), dims="i")
-        local["data_vars"]["x"] = dict(data=XD.copy(), dims="i")
-        for field in [
-            "bathymetry",
-        ]:
-            local["data_vars"][field] = dict(dims=("i",))
-        # store the data
-        local["data_vars"]["bathymetry"]["data"] = depth
-        # convert to xarray Dataset from the data dictionary
-        dtree[name] = xr.Dataset.from_dict(local)
-        dtree[name].attrs["bounds"] = BOUNDS.copy()
-        dtree[name].attrs["lineage"] = pathlib.Path(input_file).name
+    reader = _open_reader(input_file, **kwargs)
+    # read global grid
+    ds, h = _otis_grid(reader, convert_longitudes=False)
+    nx, ny = h["nx"], h["ny"]
+    # local solution mask follows the land-sea mask
+    offset = h["end"] + 8
+    pmask = OTISRecordArray(reader, offset, ny, nx, ">i4")
+    ds["local"] = _lazy_variable(("y", "x"), pmask)
+    # catalog and read local solutions
+    records = _index_grid_locals(reader, offset + 4 * nx * ny + 8)
+    dtree = _local_datatree(reader, records, "grid")
     # return xarray dataset (global) and datatree (local)
     return (ds, dtree)
 
@@ -1210,18 +721,26 @@ def open_atlas_grid(
 # PURPOSE: read ATLAS-compressed elevation files
 def open_atlas_elevation(
     input_file: str | pathlib.Path,
-    use_mmap: bool = False,
+    auto_complex: bool = True,
     **kwargs,
 ):
     """
     Open ATLAS-compressed tidal elevation files
 
+    Variables are read lazily: data are only read from the file
+    for the parts of the grid and the local solutions that are accessed
+
     Parameters
     ----------
     input_file: str or pathlib.Path
         Input ATLAS elevation file
-    use_mmap: bool, default False
-        Use memory mapping to read data
+    auto_complex: bool, default True
+        Return constituents as complex values
+
+        If ``False``, return the stored real and imaginary components
+        along a trailing ``ri`` dimension
+    storage_options: dict or None, default None
+        Options passed to ``fsspec`` when ``input_file`` is a URL
 
     Returns
     -------
@@ -1230,221 +749,12 @@ def open_atlas_elevation(
     dtree: xarray.DataTree
         Local ATLAS tidal elevation solutions
     """
-    # tilde-expand input file
-    input_file = pyTMD.utilities.Path(input_file).resolve()
-    if isinstance(input_file, pathlib.Path) and not input_file.exists():
-        raise FileNotFoundError(f"File not found: {input_file}")
-    # get file information
-    file_info = input_file.stat()
-    # set initial offset
-    offset = 0
-    # read data as big endian
-    ll, nx, ny, nc = read_raw_binary(
-        input_file,
-        dtype=np.dtype(">i4"),
-        shape=(4,),
-        use_mmap=use_mmap,
-        offset=offset,
-    )
-    offset += 4 * 4
-    # offset for x and y limits
-    ylim = read_raw_binary(
-        input_file,
-        dtype=np.dtype(">f4"),
-        shape=(2,),
-        use_mmap=use_mmap,
-        offset=offset,
-    )
-    offset += 2 * 4
-    xlim = read_raw_binary(
-        input_file,
-        dtype=np.dtype(">f4"),
-        shape=(2,),
-        use_mmap=use_mmap,
-        offset=offset,
-    )
-    offset += 2 * 4
-    # grid bounding box (xmin, xmax, ymin, ymax)
-    bounds = np.array([*xlim, *ylim], dtype=">f4")
-    # x and y coordinate spacing
-    dx = (xlim[1] - xlim[0]) / nx
-    dy = (ylim[1] - ylim[0]) / ny
-    # create x and y arrays
-    x = np.linspace(xlim[0] + dx / 2.0, xlim[1] - dx / 2.0, nx)
-    y = np.linspace(ylim[0] + dy / 2.0, ylim[1] - dy / 2.0, ny)
-    # read constituents from file
-    constituents = read_raw_binary(
-        input_file,
-        dtype="|S4",
-        shape=(nc,),
-        use_mmap=use_mmap,
-        offset=offset,
-        order="C",
-    )
-    # add to offset
-    offset += int(nc) * 4
-    # data dictionary
-    h = dict(dims=("y", "x"), coords={}, data_vars={})
-    h["coords"]["y"] = dict(data=y.copy(), dims="y")
-    h["coords"]["x"] = dict(data=x.copy(), dims="x")
-    # read constituents from file
-    for ic in range(nc):
-        # get constituent name
-        field = constituents[ic].decode("utf8").rstrip()
-        h["data_vars"][field] = dict(dims=("y", "x"))
-        # skip records to constituent
-        offset += 8
-        # read elevations for constituent
-        temp = read_raw_binary(
-            input_file,
-            dtype=">f4",
-            shape=(ny, nx, 2),
-            use_mmap=use_mmap,
-            offset=offset,
-            order="C",
-        )
-        # real and imaginary components of elevation
-        Z = np.ma.array(temp[:, :, 0] + 1j * temp[:, :, 1])
-        # update mask for nan values
-        Z.mask = np.isnan(Z.data) | (np.abs(Z.data) == 0)
-        # replace masked values with fill value
-        Z.data[Z.mask] = Z.fill_value
-        # store the data
-        h["data_vars"][field]["data"] = Z
-        # skip to next constituent
-        offset += 4 * 2 * nx * ny
-    # convert to xarray Dataset from the data dictionary
-    ds = xr.Dataset.from_dict(h)
-    # add attributes
-    ds.attrs["bounds"] = bounds.copy()
-    ds.attrs["lineage"] = pathlib.Path(input_file).name
-    for field in ds.data_vars:
-        ds[field].attrs.update(_attributes["z"]["elevation"])
-    offset += 4
-
-    # read local models
-    nmod = 0
-    dtree = xr.DataTree()
-    # while the file position is not at the end of file
-    while offset < file_info.st_size:
-        # add 1 to number of models
-        offset += 4
-        nmod += 1
-        # get local model dimensions, number of constituents
-        # and number of valid elevation indices
-        NX, NY, NC, NZ = read_raw_binary(
-            input_file,
-            dtype=np.dtype(">i4"),
-            shape=(4,),
-            use_mmap=use_mmap,
-            offset=offset,
-        )
-        offset += 4 * 4
-        # extract local x and y limits
-        YLIM = read_raw_binary(
-            input_file,
-            dtype=np.dtype(">f4"),
-            shape=(2,),
-            use_mmap=use_mmap,
-            offset=offset,
-        ).astype(">f8")
-        offset += 2 * 4
-        XLIM = read_raw_binary(
-            input_file,
-            dtype=np.dtype(">f4"),
-            shape=(2,),
-            use_mmap=use_mmap,
-            offset=offset,
-        ).astype(">f8")
-        offset += 2 * 4
-        # local bounding box (xmin, xmax, ymin, ymax)
-        BOUNDS = np.array([*XLIM, *YLIM], dtype=">f4")
-        # x and y coordinate spacing
-        DX = (XLIM[1] - XLIM[0]) / NX
-        DY = (YLIM[1] - YLIM[0]) / NY
-        # create local x and y arrays
-        X = np.linspace(XLIM[0] + DX / 2.0, XLIM[1] - DX / 2.0, NX)
-        Y = np.linspace(YLIM[0] + DY / 2.0, YLIM[1] - DY / 2.0, NY)
-        # extract constituents for localized solution
-        CONSTITUENTS = read_raw_binary(
-            input_file,
-            dtype="|S4",
-            shape=(NC,),
-            use_mmap=use_mmap,
-            offset=offset,
-            order="C",
-        )
-        offset += NC * 4
-        # extract region name
-        temp = read_raw_binary(
-            input_file,
-            dtype="|S4",
-            shape=(5,),
-            use_mmap=use_mmap,
-            offset=offset,
-            order="C",
-        )
-        name = b"".join(temp).decode("utf8").strip()
-        offset += 5 * 4
-        # skip 8 bytes
-        offset += 8
-        # extract local valid indices
-        indx = read_raw_binary(
-            input_file,
-            dtype=np.dtype(">i4"),
-            shape=(NZ,),
-            use_mmap=use_mmap,
-            offset=offset,
-        )
-        offset += 4 * NZ
-        indy = read_raw_binary(
-            input_file,
-            dtype=np.dtype(">i4"),
-            shape=(NZ,),
-            use_mmap=use_mmap,
-            offset=offset,
-        )
-        offset += 4 * NZ
-        # reduce coordinates to valid points
-        gridx, gridy = np.meshgrid(X, Y)
-        XZ = gridx[indy - 1, indx - 1]
-        YZ = gridy[indy - 1, indx - 1]
-        # skip 4 bytes
-        offset += 4
-        # save to dictionary
-        local = dict(dims=("i",), coords={}, data_vars={})
-        local["data_vars"]["y"] = dict(data=YZ.copy(), dims="i")
-        local["data_vars"]["x"] = dict(data=XZ.copy(), dims="i")
-        # read constituents from file
-        for IC in range(NC):
-            # get constituent name
-            field = CONSTITUENTS[IC].decode("utf8").rstrip()
-            local["data_vars"][field] = dict(dims=("i",))
-            # skip 4 bytes
-            offset += 4
-            # read elevation for constituent
-            temp = read_raw_binary(
-                input_file,
-                dtype=">f4",
-                shape=(NZ, 2),
-                use_mmap=use_mmap,
-                offset=offset,
-                order="C",
-            )
-            offset += 4 * 2 * NZ
-            # skip 4 bytes
-            offset += 4
-            # create local elevation
-            Z = np.zeros((NZ), dtype=np.complex64)
-            # real and imaginary components of elevation
-            Z.real[:] = temp[:, 0]
-            Z.imag[:] = temp[:, 1]
-            # store the data variable
-            local["data_vars"][field]["data"] = Z
-        # convert to xarray Dataset from the data dictionary
-        dtree[name] = xr.Dataset.from_dict(local)
-        dtree[name].attrs["bounds"] = BOUNDS.copy()
-        dtree[name].attrs["lineage"] = pathlib.Path(input_file).name
+    reader = _open_reader(input_file, **kwargs)
+    # read global solution
+    ds, h = _otis_elevation(reader, auto_complex=auto_complex)
+    # catalog and read local solutions
+    records = _index_elevation_locals(reader, h["end"])
+    dtree = _local_datatree(reader, records, "z", auto_complex)
     # return xarray dataset (global) and datatree (local)
     return (ds, dtree)
 
@@ -1452,18 +762,26 @@ def open_atlas_elevation(
 # PURPOSE: read ATLAS-compressed transport files
 def open_atlas_transport(
     input_file: str | pathlib.Path,
-    use_mmap: bool = False,
+    auto_complex: bool = True,
     **kwargs,
 ):
     """
     Open ATLAS-compressed tidal transport files
 
+    Variables are read lazily: data are only read from the file
+    for the parts of the grid and the local solutions that are accessed
+
     Parameters
     ----------
     input_file: str or pathlib.Path
         Input ATLAS transport file
-    use_mmap: bool, default False
-        Use memory mapping to read data
+    auto_complex: bool, default True
+        Return constituents as complex values
+
+        If ``False``, return the stored real and imaginary components
+        along a trailing ``ri`` dimension
+    storage_options: dict or None, default None
+        Options passed to ``fsspec`` when ``input_file`` is a URL
 
     Returns
     -------
@@ -1476,281 +794,620 @@ def open_atlas_transport(
     dtv: xarray.DataTree
         Local ATLAS meridional tidal transport solutions
     """
+    reader = _open_reader(input_file, **kwargs)
+    # read global solutions
+    dsu, dsv, h = _otis_transport(reader, auto_complex=auto_complex)
+    # catalog and read local solutions
+    records = _index_transport_locals(reader, h["end"])
+    dtu = _local_datatree(reader, records, "u", auto_complex)
+    dtv = _local_datatree(reader, records, "v", auto_complex)
+    # return xarray datasets (global) and datatrees (local)
+    return (dsu, dsv, dtu, dtv)
+
+
+# PURPOSE: file reader for local paths and URLs
+def _open_reader(
+    input_file: str | pathlib.Path,
+    storage_options: dict | None = None,
+    **kwargs,
+):
+    """
+    Check that a model file exists and create a ``RangeReader``
+
+    Parameters
+    ----------
+    input_file: str or pathlib.Path
+        Input model file
+    storage_options: dict or None, default None
+        Options passed to ``fsspec`` when ``input_file`` is a URL
+    kwargs: dict
+        Other keyword arguments of the calling function (ignored)
+    """
     # tilde-expand input file
     input_file = pyTMD.utilities.Path(input_file).resolve()
     if isinstance(input_file, pathlib.Path) and not input_file.exists():
         raise FileNotFoundError(f"File not found: {input_file}")
-    # get file information
-    file_info = input_file.stat()
-    # set initial offset
-    offset = 0
-    # read data as big endian
-    ll, nx, ny, nc = read_raw_binary(
-        input_file,
-        dtype=np.dtype(">i4"),
-        shape=(4,),
-        use_mmap=use_mmap,
-        offset=offset,
-    )
-    offset += 4 * 4
-    # offset for x and y limits
-    ylim = read_raw_binary(
-        input_file,
-        dtype=np.dtype(">f4"),
-        shape=(2,),
-        use_mmap=use_mmap,
-        offset=offset,
-    )
-    offset += 2 * 4
-    xlim = read_raw_binary(
-        input_file,
-        dtype=np.dtype(">f4"),
-        shape=(2,),
-        use_mmap=use_mmap,
-        offset=offset,
-    )
-    offset += 2 * 4
-    # grid bounding box (xmin, xmax, ymin, ymax)
-    bounds = np.array([*xlim, *ylim], dtype=">f4")
-    # x and y coordinate spacing
+    return RangeReader(input_file, **(storage_options or {}))
+
+
+class RangeReader:
+    """
+    Byte-range reads from a local file or a URL
+
+    Local files are read directly
+
+    URLs are read with ``fsspec``
+
+    The file headers are read once and cached
+
+    Parameters
+    ----------
+    path: str or pathlib.Path
+        Path or URL of the file
+    header_bytes: int, default 65536
+        Number of bytes to read and cache from the start of the file
+    **storage_options: dict
+        Options passed to ``fsspec`` for URLs
+    """
+
+    def __init__(
+        self,
+        path: str | pathlib.Path,
+        header_bytes: int = 65536,
+        **storage_options,
+    ):
+        self.path = str(path)
+        self.storage_options = storage_options
+        if pyTMD.utilities.is_valid_url(self.path):
+            if not fsspec_available:
+                msg = "fsspec is required for reading from URLs"
+                raise ImportError(msg)
+            # build fsspec filesystem and file path
+            self._fs, self._fpath = fsspec.core.url_to_fs(
+                self.path, **storage_options
+            )
+            self.size = self._fs.size(self._fpath)
+        else:
+            self._fs, self._fpath = None, self.path
+            self.size = pathlib.Path(self.path).stat().st_size
+        self._head = self._read(0, min(header_bytes, self.size))
+
+    @property
+    def name(self) -> str:
+        """Base name of the file"""
+        return self.path.rstrip("/").split("/")[-1]
+
+    def _read(self, offset: int, nbytes: int) -> bytes:
+        if self._fs is None:
+            with open(self._fpath, mode="rb") as fid:
+                fid.seek(offset)
+                return fid.read(nbytes)
+        return self._fs.cat_file(self._fpath, start=offset, end=offset + nbytes)
+
+    def read(self, offset: int, nbytes: int) -> bytes:
+        """Read ``nbytes`` starting at ``offset``"""
+        offset, nbytes = int(offset), int(nbytes)
+        if offset + nbytes <= len(self._head):
+            return self._head[offset : offset + nbytes]
+        return self._read(offset, nbytes)
+
+    def array(self, offset: int, dtype: str | np.dtype, count: int):
+        """Read ``count`` values of ``dtype`` starting at ``offset``"""
+        dtype = np.dtype(dtype)
+        buffer = self.read(offset, dtype.itemsize * int(count))
+        return np.frombuffer(buffer, dtype=dtype, count=int(count))
+
+    # pickle by path so that (dask) workers reopen the file
+    def __reduce__(self):
+        return (_reopen, (type(self), self.path, self.storage_options))
+
+
+def _reopen(cls, path, storage_options):
+    return cls(path, **storage_options)
+
+
+class OTISRecordArray(BackendArray):
+    """
+    Lazily read a global OTIS record stored as (ny, nx, nper) values
+
+    Each read covers the rows that are accessed as a single byte range
+
+    Parameters
+    ----------
+    reader: RangeReader
+        Reader for the file
+    offset: int
+        Byte offset of the record
+    ny: int
+        Number of rows
+    nx: int
+        Number of columns
+    dtype: str or numpy.dtype
+        Stored data type (``'>c8'`` for tidal constituents)
+    nper: int, default 1
+        Number of values per grid cell (2 for transports)
+    index: int, default 0
+        Index of the value to read in each grid cell
+    auto_complex: bool, default True
+        Combine real and imaginary components into complex values
+    """
+
+    def __init__(
+        self,
+        reader: RangeReader,
+        offset: int,
+        ny: int,
+        nx: int,
+        dtype: str | np.dtype,
+        nper: int = 1,
+        index: int = 0,
+        auto_complex: bool = True,
+    ):
+        self.reader = reader
+        self.offset = int(offset)
+        self.ny, self.nx = int(ny), int(nx)
+        self.raw = np.dtype(dtype)
+        self.nper, self.index = int(nper), int(index)
+        self.is_complex = self.raw.kind == "c"
+        self.auto_complex = auto_complex
+        # split complex values into real and imaginary components
+        self.split = self.is_complex and not auto_complex
+        if self.split:
+            self.shape = (self.ny, self.nx, 2)
+            self.dtype = np.dtype("f4")
+        else:
+            self.shape = (self.ny, self.nx)
+            self.dtype = self.raw.newbyteorder("=")
+
+    def _rows(self, key):
+        """Read the rows selected by ``key``"""
+        if isinstance(key, slice):
+            y0, y1, step = key.indices(self.ny)
+        else:
+            y0, step = int(key) % self.ny, 1
+            y1 = y0 + 1
+        native = self.raw.newbyteorder("=")
+        if y1 <= y0:
+            return np.empty((0, self.nx), dtype=native)
+        nbytes = self.nx * self.nper * self.raw.itemsize
+        data = self.reader.array(
+            self.offset + y0 * nbytes,
+            self.raw,
+            (y1 - y0) * self.nx * self.nper,
+        ).reshape(y1 - y0, self.nx, self.nper)
+        return data[::step, :, self.index].astype(native)
+
+    def _getitem(self, key):
+        data = self._rows(key[0])[:, key[1]]
+        if self.is_complex:
+            # mask invalid and zero values (land points)
+            data[np.isnan(data) | (data == 0)] = np.nan + 0j
+        if self.split:
+            data = np.stack([data.real, data.imag], axis=-1)[..., key[2]]
+        # drop the row dimension for integer indices
+        return data if isinstance(key[0], slice) else data[0]
+
+    def __getitem__(self, key):
+        return indexing.explicit_indexing_adapter(
+            key, self.shape, indexing.IndexingSupport.BASIC, self._getitem
+        )
+
+
+class OTISMaskArray(BackendArray):
+    """
+    Lazily computed OTIS land-sea mask
+
+    Wet points are where the mask is valid and bathymetry is positive
+
+    Parameters
+    ----------
+    hz: OTISRecordArray
+        Bathymetry record
+    mz: OTISRecordArray
+        Mask record
+    """
+
+    def __init__(self, hz: OTISRecordArray, mz: OTISRecordArray):
+        self.hz, self.mz = hz, mz
+        self.shape, self.dtype = hz.shape, np.dtype("i4")
+
+    def _getitem(self, key):
+        return np.minimum(self.mz._getitem(key), self.hz._getitem(key) > 0)
+
+    def __getitem__(self, key):
+        return indexing.explicit_indexing_adapter(
+            key, self.shape, indexing.IndexingSupport.BASIC, self._getitem
+        )
+
+
+class LocalArray(BackendArray):
+    """
+    Lazily read a local ATLAS record of ``n`` values
+
+    Parameters
+    ----------
+    reader: RangeReader
+        Reader for the file
+    offset: int
+        Byte offset of the record
+    n: int
+        Number of values
+    dtype: str or numpy.dtype
+        Stored data type
+    auto_complex: bool, default True
+        Combine real and imaginary components into complex values
+    """
+
+    def __init__(
+        self,
+        reader: RangeReader,
+        offset: int,
+        n: int,
+        dtype: str | np.dtype,
+        auto_complex: bool = True,
+    ):
+        self.reader, self.offset, self.n = reader, int(offset), int(n)
+        self.raw = np.dtype(dtype)
+        self.auto_complex = auto_complex
+        # split complex values into real and imaginary components
+        self.split = (self.raw.kind == "c") and not auto_complex
+        if self.split:
+            self.shape = (self.n, 2)
+            self.dtype = np.dtype("f4")
+        else:
+            self.shape = (self.n,)
+            self.dtype = self.raw.newbyteorder("=")
+
+    def _getitem(self, key):
+        if isinstance(key[0], slice):
+            i0, i1, step = key[0].indices(self.n)
+        else:
+            i0, step = int(key[0]) % self.n, 1
+            i1 = i0 + 1
+        native = self.raw.newbyteorder("=")
+        data = self.reader.array(
+            self.offset + i0 * self.raw.itemsize, self.raw, max(i1 - i0, 0)
+        ).astype(native)[::step]
+        if self.split:
+            data = np.stack([data.real, data.imag], axis=-1)[:, key[1]]
+        return data if isinstance(key[0], slice) else data[0]
+
+    def __getitem__(self, key):
+        return indexing.explicit_indexing_adapter(
+            key, self.shape, indexing.IndexingSupport.BASIC, self._getitem
+        )
+
+
+class LocalCoordinateArray(BackendArray):
+    """
+    Lazily computed coordinates of local ATLAS solutions
+
+    Parameters
+    ----------
+    reader: RangeReader
+        Reader for the file
+    offset: int
+        Byte offset of the (1-based) indices
+    n: int
+        Number of values
+    axis: numpy.ndarray
+        Coordinates of the local grid
+    shift: float, default 0.0
+        Offset to add to the coordinates (staggered grids)
+    """
+
+    def __init__(
+        self,
+        reader: RangeReader,
+        offset: int,
+        n: int,
+        axis: np.ndarray,
+        shift: float = 0.0,
+    ):
+        self.reader, self.offset, self.n = reader, int(offset), int(n)
+        self.axis, self.shift = np.asarray(axis), shift
+        self.shape, self.dtype = (self.n,), np.dtype("f8")
+
+    def _getitem(self, key):
+        indices = self.reader.array(self.offset, ">i4", self.n) - 1
+        return self.axis[indices[key[0]]] + self.shift
+
+    def __getitem__(self, key):
+        return indexing.explicit_indexing_adapter(
+            key, self.shape, indexing.IndexingSupport.BASIC, self._getitem
+        )
+
+
+def _lazy_variable(dims, array, attrs=None):
+    """Wrap a lazy array as an ``xarray.Variable``"""
+    return xr.Variable(dims, indexing.LazilyIndexedArray(array), attrs=attrs)
+
+
+# PURPOSE: OTIS headers and lazy global datasets
+def _otis_coords(nx: int, ny: int, xlim: np.ndarray, ylim: np.ndarray):
+    """Cell-centered coordinates and spacing of an OTIS grid"""
     dx = (xlim[1] - xlim[0]) / nx
     dy = (ylim[1] - ylim[0]) / ny
-    # create x and y arrays
     x = np.linspace(xlim[0] + dx / 2.0, xlim[1] - dx / 2.0, nx)
     y = np.linspace(ylim[0] + dy / 2.0, ylim[1] - dy / 2.0, ny)
-    # read constituents from file
-    constituents = read_raw_binary(
-        input_file,
-        dtype="|S4",
-        shape=(nc,),
-        use_mmap=use_mmap,
-        offset=offset,
-        order="C",
-    )
-    # add to offset
-    offset += int(nc) * 4
-    # u and v dictionaries
-    u = dict(dims=("y", "x"), coords={}, data_vars={})
-    v = dict(dims=("y", "x"), coords={}, data_vars={})
-    u["coords"]["y"] = dict(data=y.copy(), dims="y")
-    u["coords"]["x"] = dict(data=x - dx / 2.0, dims="x")
-    v["coords"]["y"] = dict(data=y - dy / 2.0, dims="y")
-    v["coords"]["x"] = dict(data=x.copy(), dims="x")
-    # read constituents from file
-    for ic in range(nc):
-        # get constituent name
-        field = constituents[ic].decode("utf8").rstrip()
-        u["data_vars"][field] = dict(dims=("y", "x"))
-        v["data_vars"][field] = dict(dims=("y", "x"))
-        # skip records to constituent
-        offset += 8
-        # read elevations for constituent
-        temp = read_raw_binary(
-            input_file,
-            dtype=">f4",
-            shape=(ny, nx, 4),
-            use_mmap=use_mmap,
-            offset=offset,
-            order="C",
-        )
-        # real and imaginary components of transport
-        U = np.ma.array(temp[:, :, 0] + 1j * temp[:, :, 1])
-        V = np.ma.array(temp[:, :, 2] + 1j * temp[:, :, 3])
-        # update mask for nan values
-        U.mask = np.isnan(U.data) | (np.abs(U.data) == 0)
-        V.mask = np.isnan(V.data) | (np.abs(V.data) == 0)
-        # replace masked values with fill value
-        U.data[U.mask] = U.fill_value
-        V.data[V.mask] = V.fill_value
-        # store the data
-        u["data_vars"][field]["data"] = U
-        v["data_vars"][field]["data"] = V
-        # skip to next constituent
-        offset += 4 * 4 * nx * ny
-    # convert to xarray Datasets from the data dictionaries
-    dsu = xr.Dataset.from_dict(u)
-    dsv = xr.Dataset.from_dict(v)
-    # add attributes
-    dsu.attrs["bounds"] = bounds.copy()
-    dsv.attrs["bounds"] = bounds.copy()
-    dsu.attrs["lineage"] = pathlib.Path(input_file).name
-    dsv.attrs["lineage"] = pathlib.Path(input_file).name
-    for field in dsu.data_vars:
-        dsu[field].attrs.update(_attributes["u"]["transport"])
-    for field in dsv.data_vars:
-        dsv[field].attrs.update(_attributes["v"]["transport"])
-    offset += 4
+    return x, y, dx, dy
 
-    # read local models
-    nmod = 0
-    dtu = xr.DataTree()
-    dtv = xr.DataTree()
-    # while the file position is not at the end of file
-    while offset < file_info.st_size:
-        # add 1 to number of models
+
+def _otis_grid(reader: RangeReader, convert_longitudes: bool = True):
+    """Read an OTIS grid header and create a lazy grid dataset"""
+    # get model dimensions (skipping 4 byte record marker)
+    nx, ny = reader.array(4, ">i4", 2)
+    # extract x and y limits (could be latitude and longitude)
+    ylim = reader.array(12, ">f4", 2).copy()
+    xlim = reader.array(20, ">f4", 2).copy()
+    (dt,) = reader.array(28, ">f4", 1)
+    # convert longitudinal limits (if x == longitude)
+    if convert_longitudes and (xlim[0] < 0) & (xlim[1] < 0) & (dt > 0):
+        xlim += 360.0
+    # read open boundary conditions
+    (nob,) = reader.array(32, ">i4", 1)
+    offset = 36 + 8
+    if nob == 0:
+        iob = []
         offset += 4
-        nmod += 1
-        # get local model dimensions, number of constituents
-        # and number of valid elevation indices
-        NX, NY, NC, NU, NV = read_raw_binary(
-            input_file,
-            dtype=np.dtype(">i4"),
-            shape=(5,),
-            use_mmap=use_mmap,
-            offset=offset,
-        )
-        offset += 5 * 4
-        # extract local x and y limits
-        YLIM = read_raw_binary(
-            input_file,
-            dtype=np.dtype(">f4"),
-            shape=(2,),
-            use_mmap=use_mmap,
-            offset=offset,
-        ).astype(">f8")
-        offset += 2 * 4
-        XLIM = read_raw_binary(
-            input_file,
-            dtype=np.dtype(">f4"),
-            shape=(2,),
-            use_mmap=use_mmap,
-            offset=offset,
-        ).astype(">f8")
-        offset += 2 * 4
-        # local bounding box (xmin, xmax, ymin, ymax)
-        BOUNDS = np.array([*XLIM, *YLIM], dtype=">f4")
-        # x and y coordinate spacing
-        DX = (XLIM[1] - XLIM[0]) / NX
-        DY = (YLIM[1] - YLIM[0]) / NY
-        # create local x and y arrays
-        X = np.linspace(XLIM[0] + DX / 2.0, XLIM[1] - DX / 2.0, NX)
-        Y = np.linspace(YLIM[0] + DY / 2.0, YLIM[1] - DY / 2.0, NY)
-        # extract constituents for localized solution
-        CONSTITUENTS = read_raw_binary(
-            input_file,
-            dtype="|S4",
-            shape=(NC,),
-            use_mmap=use_mmap,
-            offset=offset,
-            order="C",
-        )
-        offset += NC * 4
-        # extract region name
-        temp = read_raw_binary(
-            input_file,
-            dtype="|S4",
-            shape=(5,),
-            use_mmap=use_mmap,
-            offset=offset,
-            order="C",
-        )
-        name = b"".join(temp).decode("utf8").strip()
-        offset += 5 * 4
-        # skip 8 bytes
+    else:
+        iob = reader.array(offset, ">i4", 2 * nob).reshape(nob, 2)
+        offset += 2 * 4 * nob
+    # offsets of bathymetry and mask records
+    offset += 8
+    hz = OTISRecordArray(reader, offset, ny, nx, ">f4")
+    offset += 4 * nx * ny + 8
+    mz = OTISRecordArray(reader, offset, ny, nx, ">i4")
+    offset += 4 * nx * ny
+    # create lazy dataset
+    x, y, _, _ = _otis_coords(nx, ny, xlim, ylim)
+    ds = xr.Dataset(
+        data_vars=dict(
+            bathymetry=_lazy_variable(("y", "x"), hz),
+            mask=_lazy_variable(("y", "x"), OTISMaskArray(hz, mz)),
+        ),
+        coords=dict(x=x, y=y),
+    )
+    # add attributes
+    ds.attrs["dt"] = dt.copy()
+    ds.attrs["iob"] = iob.copy()
+    ds.attrs["bounds"] = np.array([*xlim, *ylim], dtype=">f4")
+    ds.attrs["lineage"] = reader.name
+    for field in ["mask", "bathymetry"]:
+        ds[field].attrs.update(_attributes["z"][field])
+    header = dict(nx=nx, ny=ny, end=offset)
+    return ds, header
+
+
+def _otis_header(reader: RangeReader, nper: int):
+    """Read an OTIS elevation (nper=1) or transport (nper=2) header"""
+    ll, nx, ny, nc = reader.array(0, ">i4", 4)
+    ylim = reader.array(16, ">f4", 2).copy()
+    xlim = reader.array(24, ">f4", 2).copy()
+    names = reader.array(32, "|S4", nc)
+    offset = 32 + 4 * int(nc)
+    # offsets of each constituent record
+    records = {}
+    for name in names:
         offset += 8
-        # extract local valid indices for zonal transports
-        iux = read_raw_binary(
-            input_file,
-            dtype=np.dtype(">i4"),
-            shape=(NU,),
-            use_mmap=use_mmap,
-            offset=offset,
+        records[name.decode("utf8").rstrip()] = offset
+        offset += 8 * nper * nx * ny
+    return dict(nx=nx, ny=ny, xlim=xlim, ylim=ylim, records=records, end=offset)
+
+
+def _complex_variables(reader, header, nper, index, auto_complex):
+    """Lazy complex variables for each constituent"""
+    dims = ("y", "x") if auto_complex else ("y", "x", "ri")
+    variables = {}
+    for field, offset in header["records"].items():
+        array = OTISRecordArray(
+            reader,
+            offset,
+            header["ny"],
+            header["nx"],
+            ">c8",
+            nper=nper,
+            index=index,
+            auto_complex=auto_complex,
         )
-        offset += 4 * NU
-        iuy = read_raw_binary(
-            input_file,
-            dtype=np.dtype(">i4"),
-            shape=(NU,),
-            use_mmap=use_mmap,
-            offset=offset,
-        )
-        offset += 4 * NU
-        # skip 8 bytes
+        variables[field] = _lazy_variable(dims, array)
+    return variables
+
+
+def _otis_elevation(reader: RangeReader, auto_complex: bool = True):
+    """Read an OTIS elevation header and create a lazy dataset"""
+    h = _otis_header(reader, nper=1)
+    x, y, _, _ = _otis_coords(h["nx"], h["ny"], h["xlim"], h["ylim"])
+    variables = _complex_variables(reader, h, 1, 0, auto_complex)
+    ds = xr.Dataset(data_vars=variables, coords=dict(x=x, y=y))
+    # add attributes
+    ds.attrs["bounds"] = np.array([*h["xlim"], *h["ylim"]], dtype=">f4")
+    ds.attrs["lineage"] = reader.name
+    for field in ds.data_vars:
+        ds[field].attrs.update(_attributes["z"]["elevation"])
+    return ds, h
+
+
+def _otis_transport(reader: RangeReader, auto_complex: bool = True):
+    """Read an OTIS transport header and create lazy datasets"""
+    h = _otis_header(reader, nper=2)
+    x, y, dx, dy = _otis_coords(h["nx"], h["ny"], h["xlim"], h["ylim"])
+    # zonal transports are on u-grid and meridional on v-grid
+    U = _complex_variables(reader, h, 2, 0, auto_complex)
+    V = _complex_variables(reader, h, 2, 1, auto_complex)
+    dsu = xr.Dataset(data_vars=U, coords=dict(x=x - dx / 2.0, y=y))
+    dsv = xr.Dataset(data_vars=V, coords=dict(x=x, y=y - dy / 2.0))
+    # add attributes
+    for ds, group in [(dsu, "u"), (dsv, "v")]:
+        ds.attrs["bounds"] = np.array([*h["xlim"], *h["ylim"]], dtype=">f4")
+        ds.attrs["lineage"] = reader.name
+        for field in ds.data_vars:
+            ds[field].attrs.update(_attributes[group]["transport"])
+    return dsu, dsv, h
+
+
+# PURPOSE: catalog local ATLAS solutions from their headers
+def _local_header(reader, offset, nint):
+    """Read the dimensions, limits and constituents of a local solution"""
+    dims = reader.array(offset, ">i4", nint)
+    if np.any(dims <= 0):
+        raise ValueError(f"Invalid local solution header at {offset}")
+    ylim = reader.array(offset + 4 * nint, ">f4", 2).astype(">f8")
+    xlim = reader.array(offset + 4 * nint + 8, ">f4", 2).astype(">f8")
+    return dims, xlim, ylim, offset + 4 * nint + 16
+
+
+def _local_name(reader, offset):
+    """Read the name of a local solution"""
+    name = b"".join(reader.array(offset, "|S4", 5))
+    return name.decode("utf8").strip(), offset + 5 * 4
+
+
+def _index_grid_locals(reader, offset):
+    """Catalog local ATLAS grid solutions"""
+    records = {}
+    while offset < reader.size:
+        # get dimensions, x/y limits, and offsets for local solution
+        DIMS, XLIM, YLIM, offset = _local_header(reader, offset, 3)
+        # extract dimensions
+        NX, NY, ND = DIMS
+        # get local solution name
+        name, offset = _local_name(reader, offset)
         offset += 8
-        # extract local valid indices for meridional transports
-        ivx = read_raw_binary(
-            input_file,
-            dtype=np.dtype(">i4"),
-            shape=(NV,),
-            use_mmap=use_mmap,
-            offset=offset,
+        # build local record
+        records[name] = dict(
+            NX=NX,
+            NY=NY,
+            n=ND,
+            xlim=XLIM,
+            ylim=YLIM,
+            ix=offset,
+            iy=offset + 4 * ND,
         )
-        offset += 4 * NV
-        ivy = read_raw_binary(
-            input_file,
-            dtype=np.dtype(">i4"),
-            shape=(NV,),
-            use_mmap=use_mmap,
-            offset=offset,
-        )
-        offset += 4 * NV
-        # skip 4 bytes
+        offset += 8 * ND + 8
+        # get bathymetry data of local solution
+        records[name]["depth"] = offset
+        offset += 4 * ND + 8
+    return records
+
+
+def _index_elevation_locals(reader, offset):
+    """Catalog local ATLAS elevation solutions"""
+    records = {}
+    offset += 4
+    while offset < reader.size:
         offset += 4
-        # reduce coordinates to valid points
-        gridx, gridy = np.meshgrid(X, Y)
-        XU = gridx[iuy - 1, iux - 1] - DX / 2.0
-        YU = gridy[iuy - 1, iux - 1]
-        XV = gridx[ivy - 1, ivx - 1]
-        YV = gridy[ivy - 1, ivx - 1] - DY / 2.0
-        # u and v dictionaries
-        lclu = dict(dims=("i",), coords={}, data_vars={})
-        lclv = dict(dims=("i",), coords={}, data_vars={})
-        lclu["data_vars"]["y"] = dict(data=YU.copy(), dims="i")
-        lclu["data_vars"]["x"] = dict(data=XU.copy(), dims="i")
-        lclv["data_vars"]["y"] = dict(data=YV.copy(), dims="i")
-        lclv["data_vars"]["x"] = dict(data=XV.copy(), dims="i")
-        # read constituents from file
-        for IC in range(NC):
-            # get constituent name
-            field = CONSTITUENTS[IC].decode("utf8").rstrip()
-            # skip 4 bytes
+        # get dimensions, x/y limits, and offsets for local solution
+        DIMS, XLIM, YLIM, offset = _local_header(reader, offset, 4)
+        # extract dimensions
+        NX, NY, NC, NZ = DIMS
+        # get constituent names
+        names = reader.array(offset, "|S4", NC)
+        offset += 4 * NC
+        # get local solution name
+        name, offset = _local_name(reader, offset)
+        offset += 8
+        # build local record
+        rec = dict(
+            NX=NX,
+            NY=NY,
+            n=NZ,
+            xlim=XLIM,
+            ylim=YLIM,
+            ix=offset,
+            iy=offset + 4 * NZ,
+            records={},
+        )
+        offset += 8 * NZ + 4
+        # get elevation data of local solution for each constituent
+        for c in names:
             offset += 4
-            # read zonal transport for constituent
-            temp = read_raw_binary(
-                input_file,
-                dtype=">f4",
-                shape=(NU, 2),
-                use_mmap=use_mmap,
-                offset=offset,
-                order="C",
-            )
-            offset += 4 * 2 * NU
-            # create local zonal transport
-            U = np.zeros((NU), dtype=np.complex64)
-            # real and imaginary components of u transport
-            U.real[:] = temp[:, 0]
-            U.imag[:] = temp[:, 1]
-            # skip 8 bytes
-            offset += 8
-            # read meridional transport for constituent
-            temp = read_raw_binary(
-                input_file,
-                dtype=">f4",
-                shape=(NV, 2),
-                use_mmap=use_mmap,
-                offset=offset,
-                order="C",
-            )
-            offset += 4 * 2 * NV
-            # skip 4 bytes
+            rec["records"][c.decode("utf8").rstrip()] = offset
+            offset += 8 * NZ + 4
+        records[name] = rec
+    return records
+
+
+def _index_transport_locals(reader, offset):
+    """Catalog local ATLAS transport solutions"""
+    records = {}
+    offset += 4
+    while offset < reader.size:
+        offset += 4
+        # get dimensions, x/y limits, and offsets for local solution
+        DIMS, XLIM, YLIM, offset = _local_header(reader, offset, 5)
+        # extract dimensions
+        NX, NY, NC, NU, NV = DIMS
+        # get constituent names
+        names = reader.array(offset, "|S4", NC)
+        offset += 4 * NC
+        # get local solution name
+        name, offset = _local_name(reader, offset)
+        offset += 8
+        # build local record
+        rec = dict(
+            NX=NX,
+            NY=NY,
+            nu=NU,
+            nv=NV,
+            xlim=XLIM,
+            ylim=YLIM,
+            iux=offset,
+            iuy=offset + 4 * NU,
+        )
+        offset += 8 * NU + 8
+        rec.update(ivx=offset, ivy=offset + 4 * NV, records={})
+        offset += 8 * NV + 4
+        # get transport data of local solution for each constituent
+        for c in names:
             offset += 4
-            # create local meridional transport
-            V = np.zeros((NV), dtype=np.complex64)
-            # real and imaginary components of v transport
-            V.real[:] = temp[:, 0]
-            V.imag[:] = temp[:, 1]
-            # store the data variables
-            lclu["data_vars"][field] = dict(data=U, dims="i")
-            lclv["data_vars"][field] = dict(data=V, dims="i")
-        # convert to xarray Datasets from the data dictionaries
-        dtu[name] = xr.Dataset.from_dict(lclu)
-        dtv[name] = xr.Dataset.from_dict(lclv)
-        dtu[name].attrs["bounds"] = BOUNDS.copy()
-        dtv[name].attrs["bounds"] = BOUNDS.copy()
-        dtu[name].attrs["lineage"] = pathlib.Path(input_file).name
-        dtv[name].attrs["lineage"] = pathlib.Path(input_file).name
-    # return xarray datasets (global) and datatrees (local)
-    return (dsu, dsv, dtu, dtv)
+            u = offset
+            offset += 8 * NU + 8
+            v = offset
+            offset += 8 * NV + 4
+            rec["records"][c.decode("utf8").rstrip()] = (u, v)
+        records[name] = rec
+    return records
+
+
+def _local_datatree(reader, records, group, auto_complex=True):
+    """Create a lazy DataTree of local ATLAS solutions"""
+    dtree = xr.DataTree()
+    for name, rec in records.items():
+        NX, NY = rec["NX"], rec["NY"]
+        X, Y, DX, DY = _otis_coords(NX, NY, rec["xlim"], rec["ylim"])
+        # valid points and coordinates (u and v are staggered)
+        if group in ("grid", "z"):
+            n, ix, iy, sx, sy = rec["n"], rec["ix"], rec["iy"], 0.0, 0.0
+        elif group == "u":
+            n, ix, iy = rec["nu"], rec["iux"], rec["iuy"]
+            sx, sy = -DX / 2.0, 0.0
+        else:
+            n, ix, iy = rec["nv"], rec["ivx"], rec["ivy"]
+            sx, sy = 0.0, -DY / 2.0
+        variables = dict(
+            y=_lazy_variable("i", LocalCoordinateArray(reader, iy, n, Y, sy)),
+            x=_lazy_variable("i", LocalCoordinateArray(reader, ix, n, X, sx)),
+        )
+        if group == "grid":
+            depth = LocalArray(reader, rec["depth"], n, ">f4")
+            variables["bathymetry"] = _lazy_variable("i", depth)
+        else:
+            dims = "i" if auto_complex else ("i", "ri")
+            for field, offset in rec["records"].items():
+                if group == "u":
+                    offset = offset[0]
+                elif group == "v":
+                    offset = offset[1]
+                array = LocalArray(
+                    reader, offset, n, ">c8", auto_complex=auto_complex
+                )
+                variables[field] = _lazy_variable(dims, array)
+        dtree[name] = xr.Dataset(variables)
+        bounds = np.array([*rec["xlim"], *rec["ylim"]], dtype=">f4")
+        dtree[name].attrs["bounds"] = bounds
+        dtree[name].attrs["lineage"] = reader.name
+    return dtree
 
 
 # PURPOSE: read a variable from a raw binary file
@@ -1806,8 +1463,7 @@ def read_raw_binary(
                 fid, dtype=np.dtype(dtype), offset=offset, count=count
             )
             var = var.reshape(shape, order=order)
-    # verify data shape
-    var.shape = shape
+    # return the variable
     return var
 
 
@@ -2172,6 +1828,24 @@ class OTISDataTree:
             self.to_transport(path, u=dsu[[c]], v=dsv[[c]])
 
 
+def _intersects(local: np.ndarray | None, bounds: list | None) -> bool:
+    """
+    Check if the bounds of a local solution intersect a bounding box
+
+    Longitudes are compared as both -180:180 and 0:360
+    """
+    if (local is None) or (bounds is None):
+        return True
+    xmin, xmax, ymin, ymax = bounds
+    bx0, bx1, by0, by1 = np.asarray(local, dtype="f8")
+    if (by1 < ymin) or (by0 > ymax):
+        return False
+    return any(
+        (bx1 + shift >= xmin) and (bx0 + shift <= xmax)
+        for shift in (-360.0, 0.0, 360.0)
+    )
+
+
 # PURPOSE: ATLAS-compact utilities for xarray Datasets
 @register_dataset_subaccessor("compact")
 class CompactDataset:
@@ -2184,14 +1858,74 @@ class CompactDataset:
         self._ds = ds
         self._dx, self._dy = np.broadcast_to(np.atleast_1d(spacing), (2,))
 
-    def refine(self):
-        """Refine data resolution to a finer resolution"""
+    def window(self, bounds: list | np.ndarray | None = None):
+        """
+        Indices of the refined grid within a bounding box
+
+        Parameters
+        ----------
+        bounds: list, np.ndarray or None, default None
+            Bounding box (``xmin``, ``xmax``, ``ymin``, ``ymax``).
+            Longitudes can be -180:180 or 0:360
+
+            If ``None``, use the full refined grid
+
+        Returns
+        -------
+        jx: np.ndarray
+            Indices of the refined x-coordinates
+        jy: np.ndarray
+            Indices of the refined y-coordinates
+        """
+        jy, jx = (np.arange(n) for n in self.shape)
+        if bounds is None:
+            return jx, jy
+        xmin, xmax, ymin, ymax = bounds
+        # use all longitudes if the box crosses the 0:360 seam
+        x0, width = np.mod(xmin, 360.0), xmax - xmin
+        if (width < 360.0) and ((x0 + width) <= 360.0):
+            valid = self._x >= x0 - self._dx
+            valid &= self._x <= x0 + width + self._dx
+            jx = np.flatnonzero(valid)
+        valid = (self._y >= ymin - self._dy) & (self._y <= ymax + self._dy)
+        jy = np.flatnonzero(valid)
+        if (jx.size == 0) or (jy.size == 0):
+            raise ValueError(f"Bounds {bounds} are outside of the model")
+        return jx, jy
+
+    def refine(self, bounds: list | np.ndarray | None = None):
+        """
+        Refine data resolution to a finer resolution
+
+        Parameters
+        ----------
+        bounds: list, np.ndarray or None, default None
+            Bounding box (``xmin``, ``xmax``, ``ymin``, ``ymax``)
+            to refine
+
+            If ``None``, refine the full grid
+        """
+        jx, jy = self.window(bounds)
+        xi, yi = self._x[jx], self._y[jy]
+        ds = self._ds
+        # subset to the global cells needed for interpolation
+        if bounds is not None:
+            gx, gy = ds.x.values, ds.y.values
+            ix = slice(
+                max(np.searchsorted(gx, xi[0]) - 1, 0),
+                np.searchsorted(gx, xi[-1]) + 1,
+            )
+            iy = slice(
+                max(np.searchsorted(gy, yi[0]) - 1, 0),
+                np.searchsorted(gy, yi[-1]) + 1,
+            )
+            ds = ds.isel(x=ix, y=iy)
         # create coordinate DataArrays
-        x = xr.DataArray(self._x, dims="x")
-        y = xr.DataArray(self._y, dims="y")
+        x = xr.DataArray(xi, dims="x")
+        y = xr.DataArray(yi, dims="y")
         # interpolate global model to refined grid
-        ds = self._ds.interp(x=x, y=y)
-        ds.attrs["bounds"] = np.array(self.__bounds__)
+        ds = ds.interp(x=x, y=y)
+        ds.attrs["bounds"] = np.array([xi[0], xi[-1], yi[0], yi[-1]])
         return ds
 
     def combine_local(
@@ -2199,6 +1933,7 @@ class CompactDataset:
         dtree: xr.DataTree,
         chunks: int | dict | str | None = None,
         eps: float = 1e-3,
+        bounds: list | np.ndarray | None = None,
     ):
         """Combine ATLAS model solutions into a single xarray Dataset
 
@@ -2210,6 +1945,13 @@ class CompactDataset:
             Coerce output to specified chunks
         eps: float, default 1e-3
             Tolerance added to absorb the precision of local grid limits
+        bounds: list, np.ndarray or None, default None
+            Bounding box (``xmin``, ``xmax``, ``ymin``, ``ymax``) to
+            combine
+
+            Only local solutions within the bounds are read
+
+            If ``None``, combine the full refined grid
 
         Returns
         -------
@@ -2217,24 +1959,41 @@ class CompactDataset:
             ATLAS tide model data
         """
         # create refined dataset
-        ds = self.refine()
+        ds = self.refine(bounds=bounds)
+        ny, nx = ds.sizes["y"], ds.sizes["x"]
+        # offsets of the refined dataset in the full refined grid
+        x0, y0 = self._x[0], self._y[0]
+        jx = np.round((ds.x.values[0] - x0) / self._dx).astype("i")
+        jy = np.round((ds.y.values[0] - y0) / self._dy).astype("i")
         # for each local model
         for region, local in dtree.items():
+            # if supplying bounds:
+            # skip local models outside of the provided bounds
+            # (always True if bounds is None)
+            if not _intersects(local.attrs.get("bounds"), bounds):
+                continue
             # check if any model longitudes are -180:180
-            X = local.x.where(local.x >= 0, local.x + 360.0, drop=False)
+            X = local.x.values
+            X = np.where(X >= 0, X, X + 360.0)
             # local indices in global model
             # (include tolerance for float32 precision of local grid limits)
-            indx = np.floor((X - ds.x.min()) / self._dx + eps).astype("i")
-            indy = np.floor((local.y - ds.y.min()) / self._dy + eps).astype("i")
+            # (wrap longitudes that fall west of the first grid cell)
+            indx = np.floor((X - x0) / self._dx + eps).astype("i")
+            indx = np.mod(indx, self.shape[1]) - jx
+            indy = np.floor((local.y.values - y0) / self._dy + eps)
+            indy = indy.astype("i") - jy
+            # reduce to indices within the refined dataset
+            valid = (indx >= 0) & (indx < nx) & (indy >= 0) & (indy < ny)
+            indx, indy = indx[valid], indy[valid]
             # for each data variable in the global model
             for key in ds.data_vars.keys():
                 # check if data variable is in the local model
                 if key in local.data_vars:
                     # replace global data with local data at valid indices
-                    ds[key][indy, indx] = local[key][:]
+                    ds[key].data[indy, indx] = local[key].values[valid]
                 elif key == "mask":
                     # replace global mask with local mask at valid indices
-                    ds[key][indy, indx] = True
+                    ds[key].data[indy, indx] = True
         # coerce to specified chunks
         if chunks is not None:
             ds = ds.chunk(chunks)
@@ -2277,3 +2036,305 @@ class CompactDataset:
     def __bounds__(self):
         """Bounding box for refined grid"""
         return np.array([*self.__xlim__, *self.__ylim__])
+
+
+# PURPOSE: file type from the OTIS and ATLAS naming convention
+def _file_kind(input_file: str | pathlib.Path, kind: str | None = None):
+    """
+    Get the type of an OTIS or ATLAS-compact file from its name
+
+    OTIS and ATLAS-compact files are named ``grid*`` (grid files),
+    ``h*`` (elevation files) and ``u*`` (transport files)
+
+    Parameters
+    ----------
+    input_file: str or pathlib.Path
+        Input model file
+    kind: str or None, default None
+        File type (``'grid'``, ``'elevation'`` or ``'transport'``)
+        if the file is not named by convention
+    """
+    if kind is not None:
+        kind = kind.lower()
+    else:
+        name = str(input_file).rstrip("/").split("/")[-1].lower()
+        if name.startswith("grid"):
+            kind = "grid"
+        elif name.startswith("h"):
+            kind = "elevation"
+        elif name.startswith("u"):
+            kind = "transport"
+        else:
+            raise ValueError(
+                f"Cannot get file type from {name!r}: set kind to "
+                "'grid', 'elevation' or 'transport'"
+            )
+    if kind not in ("grid", "elevation", "transport"):
+        raise ValueError(f"Unknown file type {kind!r}")
+    return kind
+
+
+def _transport_index(group: str | None):
+    """
+    Index of the requested transport in (u, v) pairs
+
+    Parameters
+    ----------
+    group: str or None
+        Transport to read (``'u'`` or ``'v'``).  Defaults to ``'u'``
+    """
+    if group in (None, "u", "U"):
+        return 0
+    elif group in ("v", "V"):
+        return 1
+    raise ValueError(f"Invalid group {group!r} for transport files")
+
+
+class OTISBackendEntrypoint(BackendEntrypoint):
+    """
+    ``xarray`` backend for OTIS tide model files
+
+    Variables are read lazily from local files or URLs
+
+    .. code-block:: python
+
+        ds = xr.open_dataset(path, engine="otis")
+        dtree = xr.open_datatree(path, engine="otis")
+
+    Parameters
+    ----------
+    auto_complex: bool, default True
+        Return constituents as complex values
+
+        If ``False``, return the stored real and imaginary components
+        along a trailing ``ri`` dimension
+    group: str or None, default None
+        Transport to read (``'u'`` or ``'v'``) from transport files.
+        Defaults to ``'u'``
+    kind: str or None, default None
+        File type (``'grid'``, ``'elevation'`` or ``'transport'``)
+        if the file is not named by convention
+    storage_options: dict or None, default None
+        Options passed to ``fsspec`` for URLs
+    """
+
+    description = "Open OTIS binary tide model files"
+    url = "https://www.tpxo.net/"
+    open_dataset_parameters = (
+        "filename_or_obj",
+        "drop_variables",
+        "auto_complex",
+        "group",
+        "kind",
+        "storage_options",
+    )
+
+    def guess_can_open(self, filename_or_obj):
+        # binary files without a signature: engine must be given
+        return False
+
+    def _open(self, path, auto_complex, kind, storage_options):
+        # the file type is returned rather than stored on the instance:
+        # xarray shares one backend instance between all open calls
+        kind = _file_kind(path, kind)
+        options = dict(storage_options=storage_options)
+        if kind == "grid":
+            datasets = (open_otis_grid(path, **options),)
+        elif kind == "elevation":
+            ds = open_otis_elevation(path, auto_complex=auto_complex, **options)
+            datasets = (ds,)
+        else:
+            datasets = open_otis_transport(
+                path, auto_complex=auto_complex, **options
+            )
+        return kind, datasets
+
+    def open_dataset(
+        self,
+        filename_or_obj,
+        *,
+        drop_variables=None,
+        auto_complex: bool = True,
+        group: str | None = None,
+        kind: str | None = None,
+        storage_options: dict | None = None,
+    ):
+        kind, datasets = self._open(
+            filename_or_obj, auto_complex, kind, storage_options
+        )
+        # get the requested dataset
+        i = _transport_index(group) if kind == "transport" else 0
+        ds = datasets[i]
+        # return the dataset without any dropped variables
+        return ds.drop_vars(drop_variables or [], errors="ignore")
+
+    def open_datatree(
+        self,
+        filename_or_obj,
+        *,
+        drop_variables=None,
+        auto_complex: bool = True,
+        kind: str | None = None,
+        storage_options: dict | None = None,
+        **kwargs,
+    ):
+        kind, datasets = self._open(
+            filename_or_obj, auto_complex, kind, storage_options
+        )
+        # drop any requested variables
+        if drop_variables:
+            datasets = [
+                d.drop_vars(drop_variables, errors="ignore") for d in datasets
+            ]
+        # return the datatree with the requested datasets
+        if kind == "transport":
+            return xr.DataTree.from_dict(dict(u=datasets[0], v=datasets[1]))
+        return xr.DataTree(datasets[0])
+
+
+class ATLASBackendEntrypoint(BackendEntrypoint):
+    """
+    ``xarray`` backend for ATLAS-compact tide model files
+
+    Variables are read lazily from local files or URLs
+
+    .. code-block:: python
+
+        # combined global solution
+        ds = xr.open_dataset(path, engine="atlas", bounds=bounds)
+        # separate global and local solutions
+        dtree = xr.open_datatree(path, engine="atlas")
+
+    Parameters
+    ----------
+    auto_complex: bool, default True
+        Return constituents as complex values
+
+        If ``False``, return the stored real and imaginary components
+        along a trailing ``ri`` dimension
+    group: str or None, default None
+        Transport to read (``'u'`` or ``'v'``) from transport files.
+        Defaults to ``'u'``
+    kind: str or None, default None
+        File type (``'grid'``, ``'elevation'`` or ``'transport'``)
+        if the file is not named by convention
+    combine: bool, default True
+        Combine the global and local solutions on the refined grid
+
+        If ``False``, return the global solution only
+
+        Combining the full model (without ``bounds``) reads all of the data
+    bounds: list, np.ndarray or None, default None
+        Combine the global and local solutions within a bounding box
+        (``xmin``, ``xmax``, ``ymin``, ``ymax``)
+    spacing: float, default 1/30
+        Resolution of the combined solution
+    eps: float, default 1e-3
+        Tolerance for placing local solutions within the combined grid
+    storage_options: dict or None, default None
+        Options passed to ``fsspec`` for URLs
+    """
+
+    description = "Open ATLAS-compact tide model files"
+    url = "https://www.tpxo.net/"
+    open_dataset_parameters = (
+        "filename_or_obj",
+        "drop_variables",
+        "auto_complex",
+        "group",
+        "kind",
+        "combine",
+        "bounds",
+        "spacing",
+        "eps",
+        "storage_options",
+    )
+
+    def guess_can_open(self, filename_or_obj):
+        # binary files without a signature: engine must be given
+        return False
+
+    def _open(self, path, auto_complex, kind, storage_options):
+        # the file type is returned rather than stored on the instance:
+        # xarray shares one backend instance between all open calls
+        kind = _file_kind(path, kind)
+        options = dict(storage_options=storage_options)
+        # (global dataset, local datatree) pairs for each solution
+        if kind == "grid":
+            ds, dtree = open_atlas_grid(path, **options)
+            solutions = ((ds, dtree),)
+        elif kind == "elevation":
+            ds, dtree = open_atlas_elevation(
+                path, auto_complex=auto_complex, **options
+            )
+            solutions = ((ds, dtree),)
+        else:
+            dsu, dsv, dtu, dtv = open_atlas_transport(
+                path, auto_complex=auto_complex, **options
+            )
+            solutions = ((dsu, dtu), (dsv, dtv))
+        return kind, solutions
+
+    def open_dataset(
+        self,
+        filename_or_obj,
+        *,
+        drop_variables=None,
+        auto_complex: bool = True,
+        group: str | None = None,
+        kind: str | None = None,
+        combine: bool = True,
+        bounds: list | np.ndarray | None = None,
+        spacing: float = 1.0 / 30.0,
+        eps: float = 1e-3,
+        storage_options: dict | None = None,
+    ):
+        kind, solutions = self._open(
+            filename_or_obj, auto_complex, kind, storage_options
+        )
+        # get global dataset and local solution datatree
+        i = _transport_index(group) if kind == "transport" else 0
+        ds, dtree = solutions[i]
+        # combine global and local solutions
+        if combine and (kind != "grid") and not auto_complex:
+            raise ValueError("Combining solutions requires auto_complex")
+        elif combine:
+            ds = CompactDataset(ds, spacing=spacing).combine_local(
+                dtree, eps=eps, bounds=bounds
+            )
+        # return the dataset without any dropped variables
+        return ds.drop_vars(drop_variables or [], errors="ignore")
+
+    def open_datatree(
+        self,
+        filename_or_obj,
+        *,
+        drop_variables=None,
+        auto_complex: bool = True,
+        kind: str | None = None,
+        storage_options: dict | None = None,
+        **kwargs,
+    ):
+        kind, solutions = self._open(
+            filename_or_obj, auto_complex, kind, storage_options
+        )
+        # group prefixes for global and local solutions
+        if kind == "transport":
+            groups = ("u/", "v/")
+        elif kind == "elevation":
+            groups = ("z/",)
+        else:
+            groups = ("",)
+        # extract global and local solutions for each node type
+        drop = dict(names=drop_variables or [], errors="ignore")
+        nodes = {}
+        for prefix, solution in zip(groups, solutions, strict=True):
+            # extract global dataset and local solution datatree
+            ds, dtree = solution
+            # drop any requested variables and add to the datatree
+            nodes[f"{prefix}global"] = ds.drop_vars(**drop)
+            for name, local in dtree.items():
+                local_ds = local.to_dataset().drop_vars(**drop)
+                nodes[f"{prefix}local/{name}"] = local_ds
+        # return the datatree with the requested datasets
+        return xr.DataTree.from_dict(nodes)

@@ -217,12 +217,11 @@ class Test_CATS2008:
         assert np.all(obs == exp)
 
     # PURPOSE: Tests that interpolated results are comparable to AntTG database
-    @pytest.mark.parametrize("use_mmap", [False, True])
-    def test_compare_CATS2008(self, use_mmap):
+    def test_compare_CATS2008(self):
         # model parameters for CATS2008
         model = pyTMD.io.model(self.directory).from_database('CATS2008')
         # open model dataset
-        ds = model.open_dataset(group='z', use_mmap=use_mmap)
+        ds = model.open_dataset(group='z')
         # convert dataset to cm
         ds = ds.tmd.to_units('cm')
 
@@ -272,15 +271,13 @@ class Test_CATS2008:
         # test RMS differences
         assert np.all(rms <= RMS)
 
-    # parameterize if using memory mapping
-    @pytest.mark.parametrize("use_mmap", [False, True])
     # PURPOSE: Tests that interpolated results are comparable to Matlab program
-    def test_verify_CATS2008(self, use_mmap):
+    def test_verify_CATS2008(self):
         # model parameters for CATS2008
         model = pyTMD.io.model(self.directory).from_database('CATS2008')
         # open datatree for model
         GROUPS = ['z','U','V']
-        dtree = model.open_datatree(group=GROUPS, use_mmap=use_mmap)
+        dtree = model.open_datatree(group=GROUPS)
 
         # open Antarctic Tide Gauge (AntTG) database
         AntTG = self.directory.joinpath('AntTG_ocean_height_v1.txt')
@@ -335,13 +332,12 @@ class Test_CATS2008:
                 assert np.all(np.abs(difference) < eps)
 
     # PURPOSE: Tests that tidal ellipse results are comparable to Matlab program
-    @pytest.mark.parametrize("use_mmap", [False, True])
-    def test_tidal_ellipse(self, use_mmap):
+    def test_tidal_ellipse(self):
         # model parameters for CATS2008
         model = pyTMD.io.model(self.directory).from_database('CATS2008')
         # open datatree for model
         GROUPS = ['U','V']
-        dtree = model.open_datatree(group=GROUPS, use_mmap=use_mmap)
+        dtree = model.open_datatree(group=GROUPS)
 
         # open Antarctic Tide Gauge (AntTG) database
         AntTG = self.directory.joinpath('AntTG_ocean_height_v1.txt')
@@ -572,13 +568,12 @@ class Test_AOTIM5_2018:
                 df.to_csv(f, index_label='time')
 
     # PURPOSE: Tests that interpolated results are comparable to Matlab program
-    @pytest.mark.parametrize("use_mmap", [False, True])
-    def test_verify_AOTIM5_2018(self, use_mmap):
+    def test_verify_AOTIM5_2018(self):
         # model parameters for AOTIM-5-2018
         model = pyTMD.io.model(self.directory).from_database('AOTIM-5-2018')
         # open datatree for model
         GROUPS = ['z','U','V']
-        dtree = model.open_datatree(group=GROUPS, use_mmap=use_mmap)
+        dtree = model.open_datatree(group=GROUPS)
 
         # open Arctic Tidal Current Atlas list of records
         ATLAS = self.directory.joinpath('List_of_records.txt')
