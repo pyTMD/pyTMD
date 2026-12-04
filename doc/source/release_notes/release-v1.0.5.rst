@@ -1,8 +1,8 @@
 .. _release-v1.0.5:
 
-==================
-`Release v1.0.5`__
-==================
+================
+:release:`1.0.5`
+================
 
 - ``refactor``: using python logging for handling verbose output
 - ``fix``: Operation IceBridge functions for geotrajectory outputs
@@ -11,5 +11,3 @@
 - ``feat``: add `TPXO9-atlas-v5` to standard models
 - ``feat``: add tide program for ATL10 freeboard files
 - ``feat``: added function to calculate a tidal time series
-
-.. __: https://github.com/pyTMD/pyTMD/releases/tag/1.0.5

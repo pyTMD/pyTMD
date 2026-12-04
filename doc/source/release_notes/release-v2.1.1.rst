@@ -1,40 +1,38 @@
 .. _release-v2.1.1:
 
-==================
-`Release v2.1.1`__
-==================
+================
+:release:`2.1.1`
+================
 
-* ``refactor``: made the inference of minor constituents an option (`#272 <https://github.com/pyTMD/pyTMD/pull/272>`_)
-* ``refactor``: 1-liners in ``compute.py`` (`#272 <https://github.com/pyTMD/pyTMD/pull/272>`_)
-* ``refactor``: lunisolar ephemerides functions (`#272 <https://github.com/pyTMD/pyTMD/pull/272>`_)
-* ``feat``: added more constituent parameters for OTIS/ATLAS predictions (`#272 <https://github.com/pyTMD/pyTMD/pull/272>`_)
-* ``fix``: add option to return None and not raise error for Doodson numbers (`#272 <https://github.com/pyTMD/pyTMD/pull/272>`_)
-* ``docs``: add more definitions to the glossary (`#272 <https://github.com/pyTMD/pyTMD/pull/272>`_)
-* ``refactor``: moved constituent parameters function from ``predict`` to ``arguments`` (`#272 <https://github.com/pyTMD/pyTMD/pull/272>`_)
-* ``feat``: add functions for tide generating forces and potentials (`#272 <https://github.com/pyTMD/pyTMD/pull/272>`_)
-* ``fix``: variable typing for ``c`` in ``_constituent_parameters`` (`#272 <https://github.com/pyTMD/pyTMD/pull/272>`_)
-* ``test``: omit deprecated functions in coverage report (`#272 <https://github.com/pyTMD/pyTMD/pull/272>`_)
-* ``docs``: add ``toctree`` for ``io`` subdirectory (`#272 <https://github.com/pyTMD/pyTMD/pull/272>`_)
-* ``test``: add quick test for currents wrapper function (`#272 <https://github.com/pyTMD/pyTMD/pull/272>`_)
-* ``fix``: construct OTIS currents masks differently if not global (`#273 <https://github.com/pyTMD/pyTMD/pull/273>`_)
-* ``refactor``: renamed OTIS currents masks and bathymetry interpolation functions (`#273 <https://github.com/pyTMD/pyTMD/pull/273>`_)
-* ``refactor``: renamed extend array and matrix functions (`#273 <https://github.com/pyTMD/pyTMD/pull/273>`_)
-* ``docs``: add notebook showing tidal harmonic solver (`#275 <https://github.com/pyTMD/pyTMD/pull/275>`_)
-* ``fix``: implicit import of ellipsoid constants class (`#275 <https://github.com/pyTMD/pyTMD/pull/275>`_)
-* ``feat``: added inverse function to get currents from tide ellipse parameters (`#276 <https://github.com/pyTMD/pyTMD/pull/276>`_)
-* ``refactor``: use complex algebra to calculate tidal ellipse parameters (`#276 <https://github.com/pyTMD/pyTMD/pull/276>`_)
-* ``docs``: use ``importlib`` to prevent deprecation errors (`#276 <https://github.com/pyTMD/pyTMD/pull/276>`_)
+* ``refactor``: made the inference of minor constituents an option :pull:`272`
+* ``refactor``: 1-liners in ``compute.py`` :pull:`272`
+* ``refactor``: lunisolar ephemerides functions :pull:`272`
+* ``feat``: added more constituent parameters for OTIS/ATLAS predictions :pull:`272`
+* ``fix``: add option to return None and not raise error for Doodson numbers :pull:`272`
+* ``docs``: add more definitions to the glossary :pull:`272`
+* ``refactor``: moved constituent parameters function from ``predict`` to ``arguments`` :pull:`272`
+* ``feat``: add functions for tide generating forces and potentials :pull:`272`
+* ``fix``: variable typing for ``c`` in ``_constituent_parameters`` :pull:`272`
+* ``test``: omit deprecated functions in coverage report :pull:`272`
+* ``docs``: add ``toctree`` for ``io`` subdirectory :pull:`272`
+* ``test``: add quick test for currents wrapper function :pull:`272`
+* ``fix``: construct OTIS currents masks differently if not global :pull:`273`
+* ``refactor``: renamed OTIS currents masks and bathymetry interpolation functions :pull:`273`
+* ``refactor``: renamed extend array and matrix functions :pull:`273`
+* ``docs``: add notebook showing tidal harmonic solver :pull:`275`
+* ``fix``: implicit import of ellipsoid constants class :pull:`275`
+* ``feat``: added inverse function to get currents from tide ellipse parameters :pull:`276`
+* ``refactor``: use complex algebra to calculate tidal ellipse parameters :pull:`276`
+* ``docs``: use ``importlib`` to prevent deprecation errors :pull:`276`
 * ``fix``: spelling mistake for solve notebook
-* ``refactor``: changed class name for ellipsoid parameters to datum (`#287 <https://github.com/pyTMD/pyTMD/pull/287>`_)
-* ``refactor``: move solve constants to subdirectory (`#287 <https://github.com/pyTMD/pyTMD/pull/287>`_)
-* ``refactor``: move the immutable parameters in timescale class (`#287 <https://github.com/pyTMD/pyTMD/pull/287>`_)
-* ``feat``: add capability to define a custom datum (`#287 <https://github.com/pyTMD/pyTMD/pull/287>`_)
-* ``refactor``: changed variable for setting global grid flag to ``is_global`` (`#287 <https://github.com/pyTMD/pyTMD/pull/287>`_)
-* ``fix``: doc strings for nodal arguments ``pu`` and ``pf`` (`#287 <https://github.com/pyTMD/pyTMD/pull/287>`_)
-* ``refactor``: use numpy ``pad`` to interpolate data to u and v nodes (`#287 <https://github.com/pyTMD/pyTMD/pull/287>`_)
-* ``feat``: can calculate polar stereographic distortion for distances (`#294 <https://github.com/pyTMD/pyTMD/pull/294>`_)
-* ``docs``: update links to CATS2008-v2023 (`#294 <https://github.com/pyTMD/pyTMD/pull/294>`_)
-* ``fix``: ``dtype`` suggestions (`#294 <https://github.com/pyTMD/pyTMD/pull/294>`_)
-* ``fix``: append v currents in TPXO9 only if netcdf to address `#295 <https://github.com/pyTMD/pyTMD/issues/295>`_ (`#294 <https://github.com/pyTMD/pyTMD/pull/294>`_)
-
-.. __: https://github.com/pyTMD/pyTMD/releases/tag/2.1.1
+* ``refactor``: changed class name for ellipsoid parameters to datum :pull:`287`
+* ``refactor``: move solve constants to subdirectory :pull:`287`
+* ``refactor``: move the immutable parameters in timescale class :pull:`287`
+* ``feat``: add capability to define a custom datum :pull:`287`
+* ``refactor``: changed variable for setting global grid flag to ``is_global`` :pull:`287`
+* ``fix``: doc strings for nodal arguments ``pu`` and ``pf`` :pull:`287`
+* ``refactor``: use numpy ``pad`` to interpolate data to u and v nodes :pull:`287`
+* ``feat``: can calculate polar stereographic distortion for distances :pull:`294`
+* ``docs``: update links to CATS2008-v2023 :pull:`294`
+* ``fix``: ``dtype`` suggestions :pull:`294`
+* ``fix``: append v currents in TPXO9 only if netcdf to address :issue:`295` :pull:`294`

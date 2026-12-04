@@ -1,22 +1,20 @@
 .. _release-v2.0.1:
 
-==================
-`Release v2.0.1`__
-==================
+================
+:release:`2.0.1`
+================
 
 * ``feat``: default geotiff output as cog
-* ``feat``: added default field mapping for reading from netCDF4/HDF5 (`#152 <https://github.com/pyTMD/pyTMD/pull/152>`_)
-* ``feat``: split netCDF4 output for ``grid`` and ``drift`` types to address `#154 <https://github.com/pyTMD/pyTMD/issues/154>`_ (`#159 <https://github.com/pyTMD/pyTMD/pull/159>`_)
-* ``feat``: use debug level logging instead of import warnings in ``tools.py`` to address `#156 <https://github.com/pyTMD/pyTMD/issues/156>`_ (`#159 <https://github.com/pyTMD/pyTMD/pull/159>`_)
-* ``feat``: add ``time series`` type to address `#153 <https://github.com/pyTMD/pyTMD/discussions/153>`_ (`#162 <https://github.com/pyTMD/pyTMD/pull/162>`_)
-* ``fix``: verify warnings have type and only show once `#146 <https://github.com/pyTMD/pyTMD/issues/146>`_ (`#147 <https://github.com/pyTMD/pyTMD/pull/147>`_)
-* ``fix``: pin ``scipy`` to 1.9.3 for `scipy/scipy#17716 <https://github.com/scipy/scipy/issues/17716>`_ (`#147 <https://github.com/pyTMD/pyTMD/pull/147>`_)
-* ``fix``: use default context from ``utilities`` module (`#147 <https://github.com/pyTMD/pyTMD/pull/147>`_)
-* ``fix``: include more possible dimension names for ``grid`` and ``time series`` outputs (`#163 <https://github.com/pyTMD/pyTMD/pull/163>`_)
-* ``test``: add default field mapping test (`#152 <https://github.com/pyTMD/pyTMD/pull/152>`_)
-* ``test``: validate gridded and time series netCDF/HDF5 io (`#163 <https://github.com/pyTMD/pyTMD/pull/163>`_)
+* ``feat``: added default field mapping for reading from netCDF4/HDF5 :pull:`152`
+* ``feat``: split netCDF4 output for ``grid`` and ``drift`` types to address :issue:`154` :pull:`159`
+* ``feat``: use debug level logging instead of import warnings in ``tools.py`` to address :issue:`156` :pull:`159`
+* ``feat``: add ``time series`` type to address :discussion:`153` :pull:`162`
+* ``fix``: verify warnings have type and only show once :issue:`146` :pull:`147`
+* ``fix``: pin ``scipy`` to 1.9.3 for `scipy/scipy#17716 <https://github.com/scipy/scipy/issues/17716>`_ :pull:`147`
+* ``fix``: use default context from ``utilities`` module :pull:`147`
+* ``fix``: include more possible dimension names for ``grid`` and ``time series`` outputs :pull:`163`
+* ``test``: add default field mapping test :pull:`152`
+* ``test``: validate gridded and time series netCDF/HDF5 io :pull:`163`
 * ``docs``: update documentation colors to match new logo
-* ``docs``: don't have metavar for ``--tide`` to address `#155 <https://github.com/pyTMD/pyTMD/issues/155>`_ (`#159 <https://github.com/pyTMD/pyTMD/pull/159>`_)
-* ``docs``: updated v2 link for Arc2km to address `#157 <https://github.com/pyTMD/pyTMD/issues/157>`_ (`#159 <https://github.com/pyTMD/pyTMD/pull/159>`_)
-
-.. __: https://github.com/pyTMD/pyTMD/releases/tag/2.0.1
+* ``docs``: don't have metavar for ``--tide`` to address :issue:`155` :pull:`159`
+* ``docs``: updated v2 link for Arc2km to address :issue:`157` :pull:`159`

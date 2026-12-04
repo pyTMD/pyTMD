@@ -85,6 +85,7 @@ extensions = [
     "numpydoc",
     "sphinxcontrib.bibtex",
     "sphinx.ext.autodoc",
+    "sphinx.ext.extlinks",
     "sphinx.ext.graphviz",
     "sphinx.ext.viewcode",
     "sphinx_design",
@@ -182,6 +183,12 @@ for project_url in metadata.get_all("Project-URL"):
 # fetch the repository url
 github_url = project_urls.get("repository")
 *_, github_user, github_repo = github_url.split("/")
+extlinks = {
+    "discussion": (f"{github_url}/discussions/%s", "#%s"),
+    "issue": (f"{github_url}/issues/%s", "#%s"),
+    "pull": (f"{github_url}/pull/%s", "(#%s)"),
+    "release": (f"{github_url}/releases/tag/%s", "Release v%s"),
+}
 # add html context
 html_context = {
     "display_github": True,

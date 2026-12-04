@@ -1,34 +1,32 @@
 .. _release-v2.1.5:
 
-==================
-`Release v2.1.5`__
-==================
+================
+:release:`2.1.5`
+================
 
-* ``feat``: adding GOT5.5 and GOT download program (`#316 <https://github.com/pyTMD/pyTMD/pull/316>`_)
-* ``refactor``: renamed format for ``ATLAS`` to ``ATLAS-compact`` (`#316 <https://github.com/pyTMD/pyTMD/pull/316>`_)
-* ``refactor``: renamed format for ``netcdf`` to ``ATLAS-netcdf`` (`#316 <https://github.com/pyTMD/pyTMD/pull/316>`_)
-* ``refactor``: renamed format for ``FES`` to ``FES-netcdf`` and added ``FES-ascii`` (`#316 <https://github.com/pyTMD/pyTMD/pull/316>`_)
-* ``refactor``: renamed format for ``GOT`` to ``GOT-ascii`` and added ``GOT-netcdf`` (`#316 <https://github.com/pyTMD/pyTMD/pull/316>`_)
-* ``feat``: add JSON definition files for GOT5.5D and GOT5.6 (`#316 <https://github.com/pyTMD/pyTMD/pull/316>`_)
-* ``feat``: add support for constituents in PERTH5 tables (`#316 <https://github.com/pyTMD/pyTMD/pull/316>`_)
-* ``ci``: use upstream matlab TMD for OTIS comparison (`#316 <https://github.com/pyTMD/pyTMD/pull/316>`_)
-* ``feat``: include inference of ``eps2`` and ``eta2`` with GOT models (`#319 <https://github.com/pyTMD/pyTMD/pull/319>`_)
-* ``feat``: add attribute for minor constituents to model object (`#319 <https://github.com/pyTMD/pyTMD/pull/319>`_)
-* ``feat``: allow inferring only specific minor constituents (`#319 <https://github.com/pyTMD/pyTMD/pull/319>`_)
-* ``feat``: allow searching over iterable ``glob`` strings in definition files for `#318 <https://github.com/pyTMD/pyTMD/issues/318>`_ (`#319 <https://github.com/pyTMD/pyTMD/pull/319>`_)
-* ``feat``: add option to auto-detect definition file format for `#318 <https://github.com/pyTMD/pyTMD/issues/318>`_ (`#319 <https://github.com/pyTMD/pyTMD/pull/319>`_)
-* ``feat``: add back nodal arguments from PERTH3 for backwards compatibility (`#319 <https://github.com/pyTMD/pyTMD/pull/319>`_)
-* ``chore``: trim trim trailing whitespace (`#319 <https://github.com/pyTMD/pyTMD/pull/319>`_)
-* ``docs``: add GOT5.5 to getting started (`#319 <https://github.com/pyTMD/pyTMD/pull/319>`_)
-* ``refactor``: change ``'geotiff'`` to ``'GTiff'`` and ``'cog'`` for `#320 <https://github.com/pyTMD/pyTMD/issues/320>`_ (`#321 <https://github.com/pyTMD/pyTMD/pull/321>`_)
-* ``chore``: create ``pyproject.toml`` (`#321 <https://github.com/pyTMD/pyTMD/pull/321>`_)
-* ``refactor``: modernize build with ``pyproject.toml`` (`#322 <https://github.com/pyTMD/pyTMD/pull/322>`_)
-* ``feat``: add functions to calculate pole tides in cartesian coordinates for `#323 <https://github.com/pyTMD/pyTMD/issues/323>`_ (`#324 <https://github.com/pyTMD/pyTMD/pull/324>`_)
-* ``refactor``: renamed io for Desai ocean pole tide file to ``IERS`` (`#324 <https://github.com/pyTMD/pyTMD/pull/324>`_)
-* ``docs``: update prediction functions (`#324 <https://github.com/pyTMD/pyTMD/pull/324>`_)
-* ``fix``: don't overwrite ocean pole tide longitude in shift (`#325 <https://github.com/pyTMD/pyTMD/pull/325>`_)
-* ``test``: add more ocean pole tide verifications (`#325 <https://github.com/pyTMD/pyTMD/pull/325>`_)
-* ``feat``: add ECEF to ENU conversions (`#326 <https://github.com/pyTMD/pyTMD/pull/326>`_)
-* ``refactor``: use rotation matrix to convert from cartesian to spherical (`#326 <https://github.com/pyTMD/pyTMD/pull/326>`_)
-
-.. __: https://github.com/pyTMD/pyTMD/releases/tag/2.1.5
+* ``feat``: adding GOT5.5 and GOT download program :pull:`316`
+* ``refactor``: renamed format for ``ATLAS`` to ``ATLAS-compact`` :pull:`316`
+* ``refactor``: renamed format for ``netcdf`` to ``ATLAS-netcdf`` :pull:`316`
+* ``refactor``: renamed format for ``FES`` to ``FES-netcdf`` and added ``FES-ascii`` :pull:`316`
+* ``refactor``: renamed format for ``GOT`` to ``GOT-ascii`` and added ``GOT-netcdf`` :pull:`316`
+* ``feat``: add JSON definition files for GOT5.5D and GOT5.6 :pull:`316`
+* ``feat``: add support for constituents in PERTH5 tables :pull:`316`
+* ``ci``: use upstream matlab TMD for OTIS comparison :pull:`316`
+* ``feat``: include inference of ``eps2`` and ``eta2`` with GOT models :pull:`319`
+* ``feat``: add attribute for minor constituents to model object :pull:`319`
+* ``feat``: allow inferring only specific minor constituents :pull:`319`
+* ``feat``: allow searching over iterable ``glob`` strings in definition files for :issue:`318` :pull:`319`
+* ``feat``: add option to auto-detect definition file format for :issue:`318` :pull:`319`
+* ``feat``: add back nodal arguments from PERTH3 for backwards compatibility :pull:`319`
+* ``chore``: trim trim trailing whitespace :pull:`319`
+* ``docs``: add GOT5.5 to getting started :pull:`319`
+* ``refactor``: change ``'geotiff'`` to ``'GTiff'`` and ``'cog'`` for :issue:`320` :pull:`321`
+* ``chore``: create ``pyproject.toml`` :pull:`321`
+* ``refactor``: modernize build with ``pyproject.toml`` :pull:`322`
+* ``feat``: add functions to calculate pole tides in cartesian coordinates for :issue:`323` :pull:`324`
+* ``refactor``: renamed io for Desai ocean pole tide file to ``IERS`` :pull:`324`
+* ``docs``: update prediction functions :pull:`324`
+* ``fix``: don't overwrite ocean pole tide longitude in shift :pull:`325`
+* ``test``: add more ocean pole tide verifications :pull:`325`
+* ``feat``: add ECEF to ENU conversions :pull:`326`
+* ``refactor``: use rotation matrix to convert from cartesian to spherical :pull:`326`

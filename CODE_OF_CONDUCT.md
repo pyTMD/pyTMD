@@ -112,9 +112,9 @@ the community.
 ## Attribution
 
 This code of conduct is adapted from the [Contributor Covenant](https://www.contributor-covenant.org/)
-[Code of Conduct](https://www.contributor-covenant.org/version/2/1/code_of_conduct.html) and
-the [Geek Feminism](http://geekfeminism.wikia.com)
-[Community Anti-Harassment Policy](http://geekfeminism.wikia.com/wiki/Community_anti-harassment/Policy).
+[Code of Conduct](https://www.contributor-covenant.org/version/2/1/code_of_conduct/) and
+the [Geek Feminism](https://geekfeminism.fandom.com)
+[Community Anti-Harassment Policy](https://geekfeminism.fandom.com/wiki/Community_anti-harassment/Policy).
 
 Community Impact Guidelines were inspired by [Mozilla's code of conduct
 enforcement ladder](https://github.com/mozilla/diversity).

@@ -1,8 +1,8 @@
 .. _release-v1.0.4.0:
 
-====================
-`Release v1.0.4.0`__
-====================
+==================
+:release:`1.0.4.0`
+==================
 
 - ``refactor``: use model class for files and attributes
 - ``feat``: can use numpy datetime arrays as input time variable
@@ -16,5 +16,3 @@
 - ``ci``: install proj from source for cartopy dependency
 - ``test``: NSIDC no longer requires authentication headers
 - ``test``: added test for model definition files
-
-.. __: https://github.com/pyTMD/pyTMD/releases/tag/1.0.4.0
