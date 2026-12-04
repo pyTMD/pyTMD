@@ -1,8 +1,8 @@
 .. _release-v1.0.2.11:
 
-=====================
-`Release v1.0.2.11`__
-=====================
+===================
+:release:`1.0.2.11`
+===================
 
 - replaced ``griddata`` with `scipy regular grid interpolators <https://docs.scipy.org/doc/scipy/reference/generated/scipy.interpolate.RegularGridInterpolator.html>`_
 - allow small extrapolations with bilinear interpolation
@@ -13,5 +13,3 @@
 - add ocean load tide test program
 - add comparison test for FES models
 - add wrapper function test to perth3 workflow
-
-.. __: https://github.com/pyTMD/pyTMD/releases/tag/1.0.2.11

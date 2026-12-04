@@ -1,12 +1,10 @@
 .. _release-v2.0.6:
 
-==================
-`Release v2.0.6`__
-==================
+================
+:release:`2.0.6`
+================
 
-* ``feat``: improve conversion of ``timescale`` to ``datetime`` arrays (`#220 <https://github.com/pyTMD/pyTMD/pull/220>`_)
-* ``docs``: update ``graphviz`` fonts (`#220 <https://github.com/pyTMD/pyTMD/pull/220>`_)
-* ``refactor``: switch from import ``warnings`` to debug ``logging`` (`#220 <https://github.com/pyTMD/pyTMD/pull/220>`_)
-* ``fix``: output constituent from ``get`` and ``pop`` as copy (`#222 <https://github.com/pyTMD/pyTMD/pull/222>`_)
-
-.. __: https://github.com/pyTMD/pyTMD/releases/tag/2.0.6
+* ``feat``: improve conversion of ``timescale`` to ``datetime`` arrays :pull:`220`
+* ``docs``: update ``graphviz`` fonts :pull:`220`
+* ``refactor``: switch from import ``warnings`` to debug ``logging`` :pull:`220`
+* ``fix``: output constituent from ``get`` and ``pop`` as copy :pull:`222`

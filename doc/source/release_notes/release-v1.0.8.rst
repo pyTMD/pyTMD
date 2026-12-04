@@ -1,8 +1,8 @@
 .. _release-v1.0.8:
 
-==================
-`Release v1.0.8`__
-==================
+================
+:release:`1.0.8`
+================
 
 - ``docs``: slimmer environment file for prevent overutilization when building on `readthedocs`
 - ``docs``: updated structure of documentation
@@ -11,5 +11,3 @@
 - ``fix``: masking of netCDF4 ATLAS variables
 - ``fix``: place some imports behind try/except statements
 - ``fix``: include tools import
-
-.. __: https://github.com/pyTMD/pyTMD/releases/tag/1.0.8

@@ -77,9 +77,9 @@ python3 -m pip install git+https://github.com/pyTMD/pyTMD.git
 
 ### Running with Pixi
 
-Alternatively, you can use [Pixi](https://pixi.sh/) for a streamlined workspace environment:
+Alternatively, you can use [Pixi](https://pixi.prefix.dev/) for a streamlined workspace environment:
 
-1. Install Pixi following the [installation instructions](https://pixi.sh/latest/#installation)
+1. Install Pixi following the [installation instructions](https://pixi.prefix.dev/latest/#installation)
 2. Clone the project repository:
 
 ```bash

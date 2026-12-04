@@ -1,8 +1,8 @@
 .. _release-v1.0.7:
 
-==================
-`Release v1.0.7`__
-==================
+================
+:release:`1.0.7`
+================
 
 - ``fix``: improvements for compact ATLAS reads
 - ``feat``: added ESR netCDF4 formats to list of model types
@@ -12,5 +12,3 @@
 - ``refactor``: changed keyword arguments to camel case
 - ``refactor``: use ``pypi`` versions of ICESat-2 and ATM1b tools
 - ``docs``: add paragraph about delta times
-
-.. __: https://github.com/pyTMD/pyTMD/releases/tag/1.0.7

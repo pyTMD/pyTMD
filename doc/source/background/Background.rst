@@ -13,25 +13,29 @@ The information is organized into separate sections, which can be read in any or
 
     .. grid-item-card::  Ocean and Load Tides
       :text-align: center
-      :link: ./Ocean-Load-Tides.html
+      :link: Ocean-Load-Tides
+      :link-type: doc
 
       :material-outlined:`waves;5em`
 
     .. grid-item-card::  Solid Earth Tides
       :text-align: center
-      :link: ./Solid-Earth-Tides.html
+      :link: Solid-Earth-Tides
+      :link-type: doc
 
       :material-outlined:`public;5em`
 
     .. grid-item-card::  Gravity Tides
       :text-align: center
-      :link: ./Gravity-Tides.html
+      :link: Gravity-Tides
+      :link-type: doc
 
       :material-outlined:`zoom_in_map;5em`
 
     .. grid-item-card::  Pole Tides
       :text-align: center
-      :link: ./Pole-Tides.html
+      :link: Pole-Tides
+      :link-type: doc
 
       :material-outlined:`rotate_left;5em`
 
@@ -40,25 +44,29 @@ The information is organized into separate sections, which can be read in any or
 
     .. grid-item-card::  Harmonic Analysis
       :text-align: center
-      :link: ./Harmonic-Analysis.html
+      :link: Harmonic-Analysis
+      :link-type: doc
 
       :material-outlined:`data_object;5em`
 
     .. grid-item-card::  Reference Systems
       :text-align: center
-      :link: ./Reference-Systems.html
+      :link: Reference-Systems
+      :link-type: doc
 
       :material-outlined:`near_me;5em`
 
     .. grid-item-card::  Time
       :text-align: center
-      :link: ./Time.html
+      :link: Time
+      :link-type: doc
 
       :material-outlined:`schedule;5em`
 
     .. grid-item-card::  Astronomy
       :text-align: center
-      :link: ./Astronomy.html
+      :link: Astronomy
+      :link-type: doc
 
       :material-outlined:`bedtime;5em`
 
@@ -67,19 +75,22 @@ The information is organized into separate sections, which can be read in any or
 
     .. grid-item-card::  Spherical Harmonics
       :text-align: center
-      :link: ./Spherical-Harmonics.html
+      :link: Spherical-Harmonics
+      :link-type: doc
 
       :octicon:`globe;5em`
 
     .. grid-item-card::  Love Numbers
       :text-align: center
-      :link: ./Love-Numbers.html
+      :link: Love-Numbers
+      :link-type: doc
 
       :material-outlined:`favorite_border;5em`
 
     .. grid-item-card::  Glossary
       :text-align: center
-      :link: ./Glossary.html
+      :link: Glossary
+      :link-type: doc
 
       :material-outlined:`format_list_bulleted;5em`
 

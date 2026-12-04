@@ -1,11 +1,9 @@
 .. _release-v1.1.3:
 
-==================
-`Release v1.1.3`__
-==================
+================
+:release:`1.1.3`
+================
 
 - ``docs``: use ``sphinx-argparse`` v0.4.0
 - ``refactor``: use f-strings for ascii and verbose output
 - ``chore``: automatic time and bulletin updates
-
-.. __: https://github.com/pyTMD/pyTMD/releases/tag/1.1.3

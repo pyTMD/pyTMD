@@ -1,8 +1,8 @@
 .. _release-v1.0.2.16:
 
-=====================
-`Release v1.0.2.16`__
-=====================
+===================
+:release:`1.0.2.16`
+===================
 
 - added ICESat GLA12 programs computing tides, LPT, OPT, and LPET
 - added ICESat-2 ATL11 programs for tides and LPET
@@ -11,5 +11,3 @@
 - updated ``get_hash`` to accept bytesio objects
 - updated documentation and jupyter notebooks
 - deprecation updates to fix warnings
-
-.. __: https://github.com/pyTMD/pyTMD/releases/tag/1.0.2.16

@@ -1,13 +1,11 @@
 .. _release-v2.0.8:
 
-==================
-`Release v2.0.8`__
-==================
+================
+:release:`2.0.8`
+================
 
-* ``feat``: add option to run with parquet tabular files (`#236 <https://github.com/pyTMD/pyTMD/pull/236>`_)
-* ``feat``: add function to invert field mapping keys and values  (`#235 <https://github.com/pyTMD/pyTMD/pull/235>`_)
-* ``fix``: prevent overwriting ATLAS compact x and y coordinates to address `#238 <https://github.com/pyTMD/pyTMD/issues/238>`_ (`#240 <https://github.com/pyTMD/pyTMD/pull/240>`_)
-* ``docs``: use micromamba for builds  (`#235 <https://github.com/pyTMD/pyTMD/pull/235>`_)
-* ``ci``: bump versions of imports to prevent deprecation errors (`#235 <https://github.com/pyTMD/pyTMD/pull/235>`_)
-
-.. __: https://github.com/pyTMD/pyTMD/releases/tag/2.0.8
+* ``feat``: add option to run with parquet tabular files :pull:`236`
+* ``feat``: add function to invert field mapping keys and values  :pull:`235`
+* ``fix``: prevent overwriting ATLAS compact x and y coordinates to address :issue:`238` :pull:`240`
+* ``docs``: use micromamba for builds  :pull:`235`
+* ``ci``: bump versions of imports to prevent deprecation errors :pull:`235`

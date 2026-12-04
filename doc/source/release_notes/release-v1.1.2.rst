@@ -1,8 +1,8 @@
 .. _release-v1.1.2:
 
-==================
-`Release v1.1.2`__
-==================
+================
+:release:`1.1.2`
+================
 
 - ``fix``: MEEUS solar perigee rate
 - ``fix``: slimmer doc build for readthedocs
@@ -14,5 +14,3 @@
 - ``chore``: update deltat file
 - ``chore``: update mean pole table
 - ``chore``: update finals file
-
-.. __: https://github.com/pyTMD/pyTMD/releases/tag/1.1.2

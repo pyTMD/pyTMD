@@ -1,8 +1,8 @@
 .. _release-v1.0.2.17:
 
-=====================
-`Release v1.0.2.17`__
-=====================
+===================
+:release:`1.0.2.17`
+===================
 
 - nearest-neighbor extrapolation using KD-Trees
 - merged ``convert_julian`` and ``convert_calendar_decimal`` to ``time`` module
@@ -13,5 +13,3 @@
 - use ``sphinx_rtd_theme`` for documentation
 - convert some markdown documentation to reStructuredText
 - updated EOP files to latest versions
-
-.. __: https://github.com/pyTMD/pyTMD/releases/tag/1.0.2.17

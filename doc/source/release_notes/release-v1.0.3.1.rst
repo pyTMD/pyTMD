@@ -1,8 +1,8 @@
 .. _release-v1.0.3.1:
 
-====================
-`Release v1.0.3.1`__
-====================
+==================
+:release:`1.0.3.1`
+==================
 
 - conda and docker releases
 - add new `Gr1km-v2` 1km Greenland model from ESR
@@ -10,5 +10,3 @@
 - add warning for tide models being entered as string to address
 - bug fixes for nearest-neighbors and bilinear interpolations
 - documentation updates
-
-.. __: https://github.com/pyTMD/pyTMD/releases/tag/1.0.3.1
