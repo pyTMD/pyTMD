@@ -324,6 +324,7 @@ def dependency_available(
         Whether the module is installed
     """
     from packaging.version import Version
+
     # check if module is available
     if importlib.util.find_spec(name) is None:
         return False
