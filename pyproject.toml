@@ -29,6 +29,7 @@ dependencies = [
     "h5netcdf",
     "lxml",
     "numpy",
+    "packaging",
     "pint",
     "platformdirs",
     "pyproj>=2.5.0",
@@ -264,6 +265,7 @@ description = "Run flake8 to check for compilation errors"
 h5netcdf = "*"
 lxml = "*"
 numpy = "*"
+packaging = "*"
 pint = "*"
 platformdirs = "*"
 pyproj = ">=2.5.0"

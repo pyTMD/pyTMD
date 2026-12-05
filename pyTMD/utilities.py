@@ -323,13 +323,15 @@ def dependency_available(
     available : bool
         Whether the module is installed
     """
+    from packaging.version import Version
+
     # check if module is available
     if importlib.util.find_spec(name) is None:
         return False
     # check if the version is greater than the minimum required
     if minversion is not None:
         version = importlib.metadata.version(name)
-        return version >= minversion
+        return Version(version) >= Version(minversion)
     # return if both checks are passed
     return True
 

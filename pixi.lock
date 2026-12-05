@@ -14267,6 +14267,7 @@ packages:
   - h5netcdf
   - lxml
   - numpy
+  - packaging
   - pint
   - platformdirs
   - pyproj>=2.5.0

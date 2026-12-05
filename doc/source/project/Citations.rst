@@ -30,6 +30,7 @@ This software is also dependent on other commonly used Python packages:
 - `h5netcdf: Pythonic interface to netCDF4 via h5py <https://h5netcdf.org/>`_
 - `lxml: processing XML and HTML in Python <https://pypi.python.org/pypi/lxml>`_
 - `numpy: Scientific Computing Tools For Python <https://www.numpy.org>`_
+- `packaging: Reusable core utilities for Python packages <https://packaging.pypa.io/en/stable/>`_
 - `pint: Python package to define, operate and manipulate physical quantities <https://pypi.org/project/Pint/>`_
 - `platformdirs: Python module for determining platform-specific directories <https://pypi.org/project/platformdirs/>`_
 - `pyproj: Python interface to PROJ library <https://pypi.org/project/pyproj/>`_
