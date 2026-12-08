@@ -1,18 +1,21 @@
 #!/usr/bin/env python
 """
 utilities.py
-Written by Tyler Sutterley (11/2026)
+Written by Tyler Sutterley (12/2026)
 Download and management utilities for syncing time and auxiliary files
 
 PYTHON DEPENDENCIES:
     lxml: processing XML and HTML in Python
         https://pypi.python.org/pypi/lxml
+    packaging: reusable core utilities for Python packages
+        https://pypi.org/project/packaging/
     platformdirs: Python module for determining platform-specific directories
         https://pypi.org/project/platformdirs/
     tqdm: fast, extensible progress bar for Python and CLI (optional)
         https://tqdm.github.io/
 
 UPDATE HISTORY:
+    Updated 12/2026: use packaging to compare dependency versions
     Updated 11/2026: add optional tqdm progress bars for file transfers
     Updated 06/2026: can use an environment variable to set cache directory
         this overrides the default platform-specific cache directory
@@ -323,13 +326,15 @@ def dependency_available(
     available : bool
         Whether the module is installed
     """
+    from packaging.version import Version
+
     # check if module is available
     if importlib.util.find_spec(name) is None:
         return False
     # check if the version is greater than the minimum required
     if minversion is not None:
         version = importlib.metadata.version(name)
-        return version >= minversion
+        return Version(version) >= Version(minversion)
     # return if both checks are passed
     return True
 

@@ -105,6 +105,7 @@ This will automatically create the environment, install all dependencies, and la
 - [h5netcdf: Pythonic interface to netCDF4 via h5py](https://h5netcdf.org/)
 - [lxml: processing XML and HTML in Python](https://pypi.python.org/pypi/lxml)
 - [numpy: Scientific Computing Tools For Python](https://www.numpy.org)
+- [packaging: Reusable core utilities for Python packages](https://packaging.pypa.io/en/stable/)
 - [platformdirs: Python module for determining platform-specific directories](https://pypi.org/project/platformdirs/)
 - [pyproj: Python interface to PROJ library](https://pypi.org/project/pyproj/)
 - [scipy: Scientific Tools for Python](https://www.scipy.org/)
@@ -143,7 +144,7 @@ It should not be used for coastal navigation or any application that may risk li
 ## Contributing
 
 This project contains work and contributions from the [scientific community](./CONTRIBUTORS.md).
-If you would like to contribute to the project, please have a look at the [contribution guidelines](./doc/source/getting_started/Contributing.rst), [open issues](https://github.com/pyTMD/pyTMD/issues) and [discussions board](https://github.com/pyTMD/pyTMD/discussions).
+If you would like to contribute to the project, please have a look at the [contribution guidelines](./CONTRIBUTING.md), [open issues](https://github.com/pyTMD/pyTMD/issues) and [discussions board](https://github.com/pyTMD/pyTMD/discussions).
 
 ## Credits
 
