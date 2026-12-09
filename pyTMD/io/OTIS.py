@@ -402,8 +402,8 @@ def open_atlas_dataset(
     model_file: str | pathlib.Path,
     grid_file: str | pathlib.Path,
     group: str | None = "z",
-    combine: bool = True,
     chunks: int | dict | str | None = None,
+    combine: bool = True,
     eps: float = 1e-3,
     bounds: list | np.ndarray | None = None,
     **kwargs,
@@ -480,6 +480,9 @@ def open_atlas_dataset(
         # treat as OTIS model and drop local solutions
         # interpolate global grid variables to u and v nodes
         ds = OTISDataset(ds1).merge(ds2, group=group)
+        # coerce to specified chunks
+        if chunks is not None:
+            ds = ds.chunk(chunks)
     # add attributes
     ds.attrs["crs"] = pyproj.CRS.from_user_input(crs).to_dict()
     ds.attrs["group"] = group.upper() if group in ("u", "v") else group
@@ -567,9 +570,6 @@ def open_otis_grid(
     """
     Open OTIS model grid files
 
-    Variables are read lazily: data are only read from the file
-    for the parts of the grid that are accessed
-
     Parameters
     ----------
     input_file: str or pathlib.Path
@@ -602,9 +602,6 @@ def open_otis_elevation(
 ):
     """
     Read OTIS tidal elevation files
-
-    Variables are read lazily: data are only read from the file
-    for the parts of the grid that are accessed
 
     Parameters
     ----------
@@ -643,9 +640,6 @@ def open_otis_transport(
 ):
     """
     Read OTIS tidal transport files
-
-    Variables are read lazily: data are only read from the file
-    for the parts of the grid that are accessed
 
     Parameters
     ----------
@@ -686,9 +680,6 @@ def open_atlas_grid(
     """
     Open ATLAS-compressed model grid files
 
-    Variables are read lazily: data are only read from the file
-    for the parts of the grid and the local solutions that are accessed
-
     Parameters
     ----------
     input_file: str or pathlib.Path
@@ -727,9 +718,6 @@ def open_atlas_elevation(
     """
     Open ATLAS-compressed tidal elevation files
 
-    Variables are read lazily: data are only read from the file
-    for the parts of the grid and the local solutions that are accessed
-
     Parameters
     ----------
     input_file: str or pathlib.Path
@@ -767,9 +755,6 @@ def open_atlas_transport(
 ):
     """
     Open ATLAS-compressed tidal transport files
-
-    Variables are read lazily: data are only read from the file
-    for the parts of the grid and the local solutions that are accessed
 
     Parameters
     ----------
@@ -875,7 +860,7 @@ class RangeReader:
     @property
     def name(self) -> str:
         """Base name of the file"""
-        return self.path.rstrip("/").split("/")[-1]
+        return pyTMD.utilities.Path(self.path).name
 
     def _read(self, offset: int, nbytes: int) -> bytes:
         if self._fs is None:
@@ -1120,7 +1105,15 @@ class LocalCoordinateArray(BackendArray):
 
 def _lazy_variable(dims, array, attrs=None):
     """Wrap a lazy array as an ``xarray.Variable``"""
-    return xr.Variable(dims, indexing.LazilyIndexedArray(array), attrs=attrs)
+    data = indexing.LazilyIndexedArray(array)
+    data = indexing.MemoryCachedArray(indexing.CopyOnWriteArray(data))
+    return xr.Variable(dims, data, attrs=attrs)
+
+
+def _ri_coordinate():
+    """Coordinate for the real and imaginary components"""
+    attrs = dict(flag_values=[0, 1], flag_meanings="real imaginary")
+    return xr.Variable("ri", np.array([0, 1], dtype="i1"), attrs=attrs)
 
 
 # PURPOSE: OTIS headers and lazy global datasets
@@ -1136,7 +1129,7 @@ def _otis_coords(nx: int, ny: int, xlim: np.ndarray, ylim: np.ndarray):
 def _otis_grid(reader: RangeReader, convert_longitudes: bool = True):
     """Read an OTIS grid header and create a lazy grid dataset"""
     # get model dimensions (skipping 4 byte record marker)
-    nx, ny = reader.array(4, ">i4", 2)
+    nx, ny = reader.array(4, ">i4", 2).astype("i8")
     # extract x and y limits (could be latitude and longitude)
     ylim = reader.array(12, ">f4", 2).copy()
     xlim = reader.array(20, ">f4", 2).copy()
@@ -1145,7 +1138,7 @@ def _otis_grid(reader: RangeReader, convert_longitudes: bool = True):
     if convert_longitudes and (xlim[0] < 0) & (xlim[1] < 0) & (dt > 0):
         xlim += 360.0
     # read open boundary conditions
-    (nob,) = reader.array(32, ">i4", 1)
+    (nob,) = reader.array(32, ">i4", 1).astype("i8")
     offset = 36 + 8
     if nob == 0:
         iob = []
@@ -1181,16 +1174,17 @@ def _otis_grid(reader: RangeReader, convert_longitudes: bool = True):
 
 def _otis_header(reader: RangeReader, nper: int):
     """Read an OTIS elevation (nper=1) or transport (nper=2) header"""
-    ll, nx, ny, nc = reader.array(0, ">i4", 4)
+    ll, nx, ny, nc = reader.array(0, ">i4", 4).astype("i8")
     ylim = reader.array(16, ">f4", 2).copy()
     xlim = reader.array(24, ">f4", 2).copy()
     names = reader.array(32, "|S4", nc)
     offset = 32 + 4 * int(nc)
     # offsets of each constituent record
     records = {}
-    for name in names:
+    for c in names:
         offset += 8
-        records[name.decode("utf8").rstrip()] = offset
+        name = c.decode("utf8").rstrip()
+        records[name] = offset
         offset += 8 * nper * nx * ny
     return dict(nx=nx, ny=ny, xlim=xlim, ylim=ylim, records=records, end=offset)
 
@@ -1223,6 +1217,9 @@ def _otis_elevation(reader: RangeReader, auto_complex: bool = True):
     # add attributes
     ds.attrs["bounds"] = np.array([*h["xlim"], *h["ylim"]], dtype=">f4")
     ds.attrs["lineage"] = reader.name
+    # add attributes for the real and imaginary parts if not auto_complex
+    if not auto_complex:
+        ds.coords["ri"] = _ri_coordinate()
     for field in ds.data_vars:
         ds[field].attrs.update(_attributes["z"]["elevation"])
     return ds, h
@@ -1241,6 +1238,9 @@ def _otis_transport(reader: RangeReader, auto_complex: bool = True):
     for ds, group in [(dsu, "u"), (dsv, "v")]:
         ds.attrs["bounds"] = np.array([*h["xlim"], *h["ylim"]], dtype=">f4")
         ds.attrs["lineage"] = reader.name
+        # add attributes for the real and imaginary parts if not auto_complex
+        if not auto_complex:
+            ds.coords["ri"] = _ri_coordinate()
         for field in ds.data_vars:
             ds[field].attrs.update(_attributes[group]["transport"])
     return dsu, dsv, h
@@ -1249,7 +1249,7 @@ def _otis_transport(reader: RangeReader, auto_complex: bool = True):
 # PURPOSE: catalog local ATLAS solutions from their headers
 def _local_header(reader, offset, nint):
     """Read the dimensions, limits and constituents of a local solution"""
-    dims = reader.array(offset, ">i4", nint)
+    dims = reader.array(offset, ">i4", nint).astype("i8")
     if np.any(dims <= 0):
         raise ValueError(f"Invalid local solution header at {offset}")
     ylim = reader.array(offset + 4 * nint, ">f4", 2).astype(">f8")
@@ -1597,6 +1597,37 @@ class OTISDataset:
         return self.crs.is_geographic and cyclic
 
 
+def _header_limits(ds: xr.Dataset, node: str = "z") -> np.ndarray:
+    """
+    Grid limits of a dataset for OTIS headers
+
+    Parameters
+    ----------
+    ds: xarray.Dataset
+        OTIS dataset
+    node: str, default 'z'
+        Grid node of the coordinates
+
+            - ``'z'``: cell centers
+            - ``'u'``: western cell edges
+            - ``'v'``: southern cell edges
+    """
+    x, y = ds["x"].values, ds["y"].values
+    # if cannot calculate spacing: use stored bounds
+    if (x.size < 2) or (y.size < 2):
+        xmin, xmax, ymin, ymax = ds.attrs["bounds"]
+        return np.array([ymin, ymax, xmin, xmax], dtype=">f4")
+    # calculate grid spacing and limits
+    dx, dy = x[1] - x[0], y[1] - y[0]
+    # convert to cell edges for u and v nodes (Arakawa C-grid)
+    x0 = x[0] if (node == "u") else x[0] - dx / 2.0
+    y0 = y[0] if (node == "v") else y[0] - dy / 2.0
+    # calculate grid limits
+    xmin, xmax = [x0, x0 + x.size * dx]
+    ymin, ymax = [y0, y0 + y.size * dy]
+    return np.array([ymin, ymax, xmin, xmax], dtype=">f4")
+
+
 # PURPOSE: OTIS utilities for xarray datatrees
 @register_datatree_subaccessor("otis")
 class OTISDataTree:
@@ -1635,7 +1666,7 @@ class OTISDataTree:
         offset += 4 * 3
         # extract bounds and write to file
         write_raw_binary(
-            path, ds.attrs["bounds"], shape=(4,), dtype=">f4", offset=offset
+            path, _header_limits(ds), shape=(4,), dtype=">f4", offset=offset
         )
         offset += 4 * 4
         # extract time step and write to file
@@ -1706,7 +1737,7 @@ class OTISDataTree:
         offset += 4 * 4
         # extract bounds and write to file
         write_raw_binary(
-            path, ds.attrs["bounds"], shape=(4,), dtype=">f4", offset=offset
+            path, _header_limits(ds), shape=(4,), dtype=">f4", offset=offset
         )
         offset += 4 * 4
         # write constituent names to file
@@ -1761,7 +1792,11 @@ class OTISDataTree:
         offset += 4 * 4
         # extract bounds and write to file
         write_raw_binary(
-            path, dsu.attrs["bounds"], shape=(4,), dtype=">f4", offset=offset
+            path,
+            _header_limits(dsu, node="u"),
+            shape=(4,),
+            dtype=">f4",
+            offset=offset,
         )
         offset += 4 * 4
         # write constituent names to file
@@ -1828,20 +1863,43 @@ class OTISDataTree:
             self.to_transport(path, u=dsu[[c]], v=dsv[[c]])
 
 
-def _intersects(local: np.ndarray | None, bounds: list | None) -> bool:
+def _intersects(
+    local: np.ndarray | list | None,
+    bounds: np.ndarray | list | None,
+    spacing: np.ndarray | list,
+) -> bool:
     """
     Check if the bounds of a local solution intersect a bounding box
 
-    Longitudes are compared as both -180:180 and 0:360
+    Parameters
+    ----------
+    local: np.ndarray, list or None
+        Bounding box of the local solution
+
+        (``xmin``, ``xmax``, ``ymin``, ``ymax``)
+    bounds: np.ndarray, list or None
+        Bounding box of the global solution
+
+        (``xmin``, ``xmax``, ``ymin``, ``ymax``)
+    spacing: np.ndarray, list
+        Grid spacing of the global solution
+
+        (``dx``, ``dy``)
     """
+    # verify bounding box and local bounds
     if (local is None) or (bounds is None):
         return True
-    xmin, xmax, ymin, ymax = bounds
-    bx0, bx1, by0, by1 = np.asarray(local, dtype="f8")
-    if (by1 < ymin) or (by0 > ymax):
+    # extract from bounding box and local bounds
+    xmin, xmax, ymin, ymax = np.asarray(bounds, dtype="f8")
+    XMIN, XMAX, YMIN, YMAX = np.asarray(local, dtype="f8")
+    # get spacing of global dataset
+    dx, dy = np.asarray(spacing, dtype="f8")
+    # check if the local solution intersects the bounding box
+    if (YMAX < ymin - dy) or (YMIN > ymax + dy):
         return False
+    # shift the local solution to compare longitude conventions
     return any(
-        (bx1 + shift >= xmin) and (bx0 + shift <= xmax)
+        (XMAX + shift >= xmin - dx) and (XMIN + shift <= xmax + dx)
         for shift in (-360.0, 0.0, 360.0)
     )
 
@@ -1963,14 +2021,16 @@ class CompactDataset:
         ny, nx = ds.sizes["y"], ds.sizes["x"]
         # offsets of the refined dataset in the full refined grid
         x0, y0 = self._x[0], self._y[0]
-        jx = np.round((ds.x.values[0] - x0) / self._dx).astype("i")
-        jy = np.round((ds.y.values[0] - y0) / self._dy).astype("i")
+        jx = np.round((ds.x.values[0] - x0) / self._dx).astype("i8")
+        jy = np.round((ds.y.values[0] - y0) / self._dy).astype("i8")
+        # get dataset spacing
+        spacing = (self._dx, self._dy)
         # for each local model
         for region, local in dtree.items():
             # if supplying bounds:
             # skip local models outside of the provided bounds
             # (always True if bounds is None)
-            if not _intersects(local.attrs.get("bounds"), bounds):
+            if not _intersects(local.attrs.get("bounds"), bounds, spacing):
                 continue
             # check if any model longitudes are -180:180
             X = local.x.values
@@ -1978,10 +2038,10 @@ class CompactDataset:
             # local indices in global model
             # (include tolerance for float32 precision of local grid limits)
             # (wrap longitudes that fall west of the first grid cell)
-            indx = np.floor((X - x0) / self._dx + eps).astype("i")
+            indx = np.floor((X - x0) / self._dx + eps).astype("i8")
             indx = np.mod(indx, self.shape[1]) - jx
             indy = np.floor((local.y.values - y0) / self._dy + eps)
-            indy = indy.astype("i") - jy
+            indy = indy.astype("i8") - jy
             # reduce to indices within the refined dataset
             valid = (indx >= 0) & (indx < nx) & (indy >= 0) & (indy < ny)
             indx, indy = indx[valid], indy[valid]
@@ -2003,8 +2063,8 @@ class CompactDataset:
     @property
     def shape(self):
         """Grid dimensions"""
-        nx = np.round(360.0 / self._dx).astype(int)
-        ny = np.round(180.0 / self._dy).astype(int)
+        nx = np.round(360.0 / self._dx).astype("i8")
+        ny = np.round(180.0 / self._dy).astype("i8")
         return np.array([ny, nx])
 
     @property
@@ -2057,7 +2117,7 @@ def _file_kind(input_file: str | pathlib.Path, kind: str | None = None):
     if kind is not None:
         kind = kind.lower()
     else:
-        name = str(input_file).rstrip("/").split("/")[-1].lower()
+        name = pyTMD.utilities.Path(input_file).name.lower()
         if name.startswith("grid"):
             kind = "grid"
         elif name.startswith("h"):
@@ -2093,13 +2153,6 @@ def _transport_index(group: str | None):
 class OTISBackendEntrypoint(BackendEntrypoint):
     """
     ``xarray`` backend for OTIS tide model files
-
-    Variables are read lazily from local files or URLs
-
-    .. code-block:: python
-
-        ds = xr.open_dataset(path, engine="otis")
-        dtree = xr.open_datatree(path, engine="otis")
 
     Parameters
     ----------
@@ -2195,15 +2248,6 @@ class OTISBackendEntrypoint(BackendEntrypoint):
 class ATLASBackendEntrypoint(BackendEntrypoint):
     """
     ``xarray`` backend for ATLAS-compact tide model files
-
-    Variables are read lazily from local files or URLs
-
-    .. code-block:: python
-
-        # combined global solution
-        ds = xr.open_dataset(path, engine="atlas", bounds=bounds)
-        # separate global and local solutions
-        dtree = xr.open_datatree(path, engine="atlas")
 
     Parameters
     ----------
