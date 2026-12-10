@@ -14,7 +14,19 @@ Cloud Data Access
 Access a model hosted on s3
 ===========================
 
+GOT-netcdf
+----------
+
 .. include:: ./netCDF4-from-s3.py
+    :literal:
+
+OTIS
+----
+
+Binary files are read as byte ranges with ``fsspec``.
+Pass ``storage_options={"anon": True}`` to read from public buckets without supplying credentials.
+
+.. include:: ./OTIS-from-s3.py
     :literal:
 
 Save model to a zarr store
