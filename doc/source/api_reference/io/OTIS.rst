@@ -17,6 +17,14 @@ Calling Sequence
     import pyTMD.io
     ds = pyTMD.io.OTIS.open_dataset(model_file, grid_file, group='z', format='OTIS')
 
+``OTIS`` and ``ATLAS-compact`` files are read lazily, and can be opened directly with ``xarray``:
+
+.. code-block:: python
+
+    import xarray as xr
+    ds = xr.open_dataset(model_file, engine='otis')
+    dtree = xr.open_datatree(model_file, engine='atlas')
+
 `Source code`__
 
 .. __: https://github.com/pyTMD/pyTMD/blob/main/pyTMD/io/OTIS.py
@@ -46,6 +54,13 @@ Calling Sequence
 .. autofunction:: pyTMD.io.OTIS.read_raw_binary
 
 .. autofunction:: pyTMD.io.OTIS.write_raw_binary
+
+.. autoclass:: pyTMD.io.OTIS.RangeReader
+   :members:
+
+.. autoclass:: pyTMD.io.OTIS.OTISBackendEntrypoint
+
+.. autoclass:: pyTMD.io.OTIS.ATLASBackendEntrypoint
 
 .. autoclass:: pyTMD.io.OTIS.OTISDataset
    :members:

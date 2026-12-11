@@ -1,7 +1,7 @@
 #!/usr/bin/env python
 """
 dataset.py
-Written by Tyler Sutterley (10/2026)
+Written by Tyler Sutterley (12/2026)
 An xarray.Dataset extension for tidal model data
 
 PYTHON DEPENDENCIES:
@@ -20,6 +20,8 @@ PYTHON DEPENDENCIES:
         https://docs.xarray.dev/en/stable/
 
 UPDATE HISTORY:
+    Updated 12/2026: added check for unit conversions of one (can skip)
+        updated pad function to try to keep lazily loaded datasets lazy
     Updated 10/2026: added function to convert coordinates to geographic
         added grid cell area calculators for geographic and projected models
     Updated 08/2026: add isel_bounds; gridded crop uses index hyperslabs
@@ -1128,9 +1130,11 @@ class Dataset:
         x = xr.DataArray(self._x, dims="x").pad(
             x=n, mode="reflect", reflect_type="odd"
         )
+        # wrap dataset with indices (last n columns, all columns, first n)
+        nx = self._ds.sizes["x"]
+        indices = np.r_[np.arange(nx - n, nx), np.arange(nx), np.arange(n)]
         # pad dataset and re-assign x-coordinates
-        ds = self._ds.copy()
-        ds = ds.pad(x=n, mode="wrap").assign_coords(x=x)
+        ds = self._ds.isel(x=indices).assign_coords(x=x)
         # rechunk dataset (if specified)
         if chunks is not None:
             ds = ds.chunk(chunks)
@@ -1427,7 +1431,14 @@ class DataArray:
         """
         # convert to specified units
         conversion = value * self.quantity.to(units)
-        da = self._da * conversion.magnitude
+        # check if conversion factor is unity (can skip)
+        if conversion.magnitude == 1.0:
+            # skip multiplying by unity (keeps lazily-loaded data lazy)
+            da = self._da.copy(deep=False)
+        else:
+            # apply the conversion factor to the DataArray
+            da = self._da * conversion.magnitude
+        # update units attribute of the DataArray
         da.attrs["units"] = str(conversion.units)
         return da
 
@@ -1441,7 +1452,14 @@ class DataArray:
         """
         # convert to base units
         conversion = value * self.quantity.to_base_units()
-        da = self._da * conversion.magnitude
+        # check if conversion factor is unity (can skip)
+        if conversion.magnitude == 1.0:
+            # skip multiplying by unity (keeps lazily-loaded data lazy)
+            da = self._da.copy(deep=False)
+        else:
+            # apply the conversion factor to the DataArray
+            da = self._da * conversion.magnitude
+        # update units attribute of the DataArray
         da.attrs["units"] = str(conversion.units)
         return da
 

@@ -107,6 +107,10 @@ dev = [
 "fetch_usap_cats.py" = "pyTMD.datasets.fetch_usap_cats:main"
 "reduce_otis.py" = "pyTMD.datasets.reduce_otis:main"
 
+[project.entry-points."xarray.backends"]
+otis = "pyTMD.io.OTIS:OTISBackendEntrypoint"
+atlas = "pyTMD.io.OTIS:ATLASBackendEntrypoint"
+
 [tool.setuptools.packages.find]
 exclude = ["doc*", "providers*", "run*", "test*"]
 
