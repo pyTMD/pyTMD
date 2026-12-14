@@ -58,6 +58,14 @@ Calling Sequence
 .. autoclass:: pyTMD.io.OTIS.RangeReader
    :members:
 
+.. autoclass:: pyTMD.io.OTIS.OTISRecordArray
+
+.. autoclass:: pyTMD.io.OTIS.OTISMaskArray
+
+.. autoclass:: pyTMD.io.OTIS.LocalArray
+
+.. autoclass:: pyTMD.io.OTIS.LocalCoordinateArray
+
 .. autoclass:: pyTMD.io.OTIS.OTISBackendEntrypoint
 
 .. autoclass:: pyTMD.io.OTIS.ATLASBackendEntrypoint

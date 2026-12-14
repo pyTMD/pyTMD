@@ -13,7 +13,6 @@ General Methods
 ===============
 
 .. autoclass:: pyTMD.utilities.reify
-   :members:
 
 .. autofunction:: pyTMD.utilities.get_data_path
 

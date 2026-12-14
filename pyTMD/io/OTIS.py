@@ -1,7 +1,7 @@
 #!/usr/bin/env python
 """
 OTIS.py
-Written by Tyler Sutterley (11/2026)
+Written by Tyler Sutterley (12/2026)
 
 Reads OTIS format tidal solutions provided by Oregon State University and ESR
     http://volkov.oce.orst.edu/tides/region.html
@@ -19,6 +19,7 @@ PYTHON DEPENDENCIES:
         https://docs.xarray.dev/en/stable/
 
 UPDATE HISTORY:
+    Updated 12/2026: new lazy loaders for binary OTIS and ATLAS formats
     Updated 11/2026: fix reading and merging ATLAS-compact transport files
     Updated 04/2026: compact subaccessor should be to dataset
         added lineage attributes to save model filename(s)
@@ -701,9 +702,11 @@ def open_atlas_grid(
     # local solution mask follows the land-sea mask
     offset = h["end"] + 8
     pmask = OTISRecordArray(reader, offset, ny, nx, ">i4")
+    offset += 4 * nx * ny
     ds["local"] = _lazy_variable(("y", "x"), pmask)
     # catalog and read local solutions
-    records = _index_grid_locals(reader, offset + 4 * nx * ny + 8)
+    offset += 8
+    records = _index_grid_locals(reader, offset)
     dtree = _local_datatree(reader, records, "grid")
     # return xarray dataset (global) and datatree (local)
     return (ds, dtree)
@@ -855,34 +858,45 @@ class RangeReader:
         else:
             self._fs, self._fpath = None, self.path
             self.size = pathlib.Path(self.path).stat().st_size
-        self._head = self._read(0, min(header_bytes, self.size))
+        # try to read just the header bytes
+        self._head = self.read(0, min(header_bytes, self.size))
 
     @property
     def name(self) -> str:
         """Base name of the file"""
         return pyTMD.utilities.Path(self.path).name
 
-    def _read(self, offset: int, nbytes: int) -> bytes:
-        if self._fs is None:
+    def read(self, offset: int, nbytes: int) -> bytes:
+        """Read ``nbytes`` starting at ``offset``"""
+        if self._fs is not None:
+            # extract bytes from remote file using fsspec
+            return self._fs.cat_file(
+                self._fpath, start=offset, end=offset + nbytes
+            )
+        else:
+            # read range from local file
             with open(self._fpath, mode="rb") as fid:
                 fid.seek(offset)
                 return fid.read(nbytes)
-        return self._fs.cat_file(self._fpath, start=offset, end=offset + nbytes)
-
-    def read(self, offset: int, nbytes: int) -> bytes:
-        """Read ``nbytes`` starting at ``offset``"""
-        offset, nbytes = int(offset), int(nbytes)
-        if offset + nbytes <= len(self._head):
-            return self._head[offset : offset + nbytes]
-        return self._read(offset, nbytes)
 
     def array(self, offset: int, dtype: str | np.dtype, count: int):
         """Read ``count`` values of ``dtype`` starting at ``offset``"""
+        # ensure dtype and count are valid
         dtype = np.dtype(dtype)
-        buffer = self.read(offset, dtype.itemsize * int(count))
-        return np.frombuffer(buffer, dtype=dtype, count=int(count))
+        count = int(count)
+        # calculate number of bytes to read for array
+        nbytes = dtype.itemsize * count
+        # ensure offset and nbytes are integers
+        offset, nbytes = int(offset), int(nbytes)
+        # read from the cached header if possible
+        if offset + nbytes <= len(self._head):
+            buffer = self._head[offset : offset + nbytes]
+        else:
+            buffer = self.read(offset, nbytes)
+        # convert the buffer to a numpy array of the requested dtype
+        return np.frombuffer(buffer, dtype=dtype, count=count)
 
-    # pickle by path so that (dask) workers reopen the file
+    # allow workers to reopen the file
     def __reduce__(self):
         return (_reopen, (type(self), self.path, self.storage_options))
 
@@ -893,7 +907,7 @@ def _reopen(cls, path, storage_options):
 
 class OTISRecordArray(BackendArray):
     """
-    Lazily read a global OTIS record stored as (ny, nx, nper) values
+    Lazily read a global OTIS record stored as (ny, nx, nvar) values
 
     Each read covers the rows that are accessed as a single byte range
 
@@ -909,8 +923,9 @@ class OTISRecordArray(BackendArray):
         Number of columns
     dtype: str or numpy.dtype
         Stored data type (``'>c8'`` for tidal constituents)
-    nper: int, default 1
-        Number of values per grid cell (2 for transports)
+    nvar: int, default 1
+        Number of variables per grid cell within the file
+        (elevations=1, transports=2)
     index: int, default 0
         Index of the value to read in each grid cell
     auto_complex: bool, default True
@@ -924,7 +939,7 @@ class OTISRecordArray(BackendArray):
         ny: int,
         nx: int,
         dtype: str | np.dtype,
-        nper: int = 1,
+        nvar: int = 1,
         index: int = 0,
         auto_complex: bool = True,
     ):
@@ -932,17 +947,20 @@ class OTISRecordArray(BackendArray):
         self.offset = int(offset)
         self.ny, self.nx = int(ny), int(nx)
         self.raw = np.dtype(dtype)
-        self.nper, self.index = int(nper), int(index)
+        self.nvar, self.index = int(nvar), int(index)
         self.is_complex = self.raw.kind == "c"
         self.auto_complex = auto_complex
         # split complex values into real and imaginary components
-        self.split = self.is_complex and not auto_complex
-        if self.split:
+        self.stacked = self.is_complex and not auto_complex
+        if self.stacked:
+            # convert to stacked real and imaginary components
             self.shape = (self.ny, self.nx, 2)
             self.dtype = np.dtype("f4")
         else:
+            # keep data as is (complex or original data type)
+            # remap to machine (native) byte order
             self.shape = (self.ny, self.nx)
-            self.dtype = self.raw.newbyteorder("=")
+            self.dtype = self.raw.newbyteorder("native")
 
     def _rows(self, key):
         """Read the rows selected by ``key``"""
@@ -951,15 +969,16 @@ class OTISRecordArray(BackendArray):
         else:
             y0, step = int(key) % self.ny, 1
             y1 = y0 + 1
-        native = self.raw.newbyteorder("=")
+        # remap to machine (native) byte order
+        native = self.raw.newbyteorder("native")
         if y1 <= y0:
             return np.empty((0, self.nx), dtype=native)
-        nbytes = self.nx * self.nper * self.raw.itemsize
+        nbytes = self.nx * self.nvar * self.raw.itemsize
         data = self.reader.array(
             self.offset + y0 * nbytes,
             self.raw,
-            (y1 - y0) * self.nx * self.nper,
-        ).reshape(y1 - y0, self.nx, self.nper)
+            (y1 - y0) * self.nx * self.nvar,
+        ).reshape(y1 - y0, self.nx, self.nvar)
         return data[::step, :, self.index].astype(native)
 
     def _getitem(self, key):
@@ -967,7 +986,8 @@ class OTISRecordArray(BackendArray):
         if self.is_complex:
             # mask invalid and zero values (land points)
             data[np.isnan(data) | (data == 0)] = np.nan + 0j
-        if self.split:
+        if self.stacked:
+            # stack real and imaginary components
             data = np.stack([data.real, data.imag], axis=-1)[..., key[2]]
         # drop the row dimension for integer indices
         return data if isinstance(key[0], slice) else data[0]
@@ -1035,13 +1055,16 @@ class LocalArray(BackendArray):
         self.raw = np.dtype(dtype)
         self.auto_complex = auto_complex
         # split complex values into real and imaginary components
-        self.split = (self.raw.kind == "c") and not auto_complex
-        if self.split:
+        self.stacked = (self.raw.kind == "c") and not auto_complex
+        if self.stacked:
+            # convert to stacked real and imaginary components
             self.shape = (self.n, 2)
             self.dtype = np.dtype("f4")
         else:
+            # keep data as is (complex or original data type)
+            # remap to machine (native) byte order
             self.shape = (self.n,)
-            self.dtype = self.raw.newbyteorder("=")
+            self.dtype = self.raw.newbyteorder("native")
 
     def _getitem(self, key):
         if isinstance(key[0], slice):
@@ -1049,11 +1072,12 @@ class LocalArray(BackendArray):
         else:
             i0, step = int(key[0]) % self.n, 1
             i1 = i0 + 1
-        native = self.raw.newbyteorder("=")
+        # remap to machine (native) byte order
+        native = self.raw.newbyteorder("native")
         data = self.reader.array(
             self.offset + i0 * self.raw.itemsize, self.raw, max(i1 - i0, 0)
         ).astype(native)[::step]
-        if self.split:
+        if self.stacked:
             data = np.stack([data.real, data.imag], axis=-1)[:, key[1]]
         return data if isinstance(key[0], slice) else data[0]
 
@@ -1110,7 +1134,7 @@ def _lazy_variable(dims, array, attrs=None):
     return xr.Variable(dims, data, attrs=attrs)
 
 
-def _ri_coordinate():
+def _ri_variable():
     """Coordinate for the real and imaginary components"""
     attrs = dict(flag_values=[0, 1], flag_meanings="real imaginary")
     return xr.Variable("ri", np.array([0, 1], dtype="i1"), attrs=attrs)
@@ -1128,28 +1152,40 @@ def _otis_coords(nx: int, ny: int, xlim: np.ndarray, ylim: np.ndarray):
 
 def _otis_grid(reader: RangeReader, convert_longitudes: bool = True):
     """Read an OTIS grid header and create a lazy grid dataset"""
+    # set initial offset (skip 4 bytes)
+    offset = 4
     # get model dimensions (skipping 4 byte record marker)
-    nx, ny = reader.array(4, ">i4", 2).astype("i8")
+    nx, ny = reader.array(offset, ">i4", 2).astype("i8")
+    offset += 2 * 4
     # extract x and y limits (could be latitude and longitude)
-    ylim = reader.array(12, ">f4", 2).copy()
-    xlim = reader.array(20, ">f4", 2).copy()
-    (dt,) = reader.array(28, ">f4", 1)
+    ylim = reader.array(offset, ">f4", 2).copy()
+    offset += 2 * 4
+    xlim = reader.array(offset, ">f4", 2).copy()
+    offset += 2 * 4
+    (dt,) = reader.array(offset, ">f4", 1)
+    offset += 4
     # convert longitudinal limits (if x == longitude)
     if convert_longitudes and (xlim[0] < 0) & (xlim[1] < 0) & (dt > 0):
         xlim += 360.0
     # read open boundary conditions
-    (nob,) = reader.array(32, ">i4", 1).astype("i8")
-    offset = 36 + 8
+    (nob,) = reader.array(offset, ">i4", 1).astype("i8")
+    offset += 4
+    # skip 8 bytes
+    offset += 8
     if nob == 0:
         iob = []
         offset += 4
     else:
         iob = reader.array(offset, ">i4", 2 * nob).reshape(nob, 2)
         offset += 2 * 4 * nob
-    # offsets of bathymetry and mask records
+    # skip 8 bytes
     offset += 8
+    # offset of bathymetry record
     hz = OTISRecordArray(reader, offset, ny, nx, ">f4")
-    offset += 4 * nx * ny + 8
+    offset += 4 * nx * ny
+    # skip 8 bytes
+    offset += 8
+    # offset of mask record (1: wet point, 0: dry point)
     mz = OTISRecordArray(reader, offset, ny, nx, ">i4")
     offset += 4 * nx * ny
     # create lazy dataset
@@ -1172,24 +1208,30 @@ def _otis_grid(reader: RangeReader, convert_longitudes: bool = True):
     return ds, header
 
 
-def _otis_header(reader: RangeReader, nper: int):
-    """Read an OTIS elevation (nper=1) or transport (nper=2) header"""
-    ll, nx, ny, nc = reader.array(0, ">i4", 4).astype("i8")
-    ylim = reader.array(16, ">f4", 2).copy()
-    xlim = reader.array(24, ">f4", 2).copy()
-    names = reader.array(32, "|S4", nc)
-    offset = 32 + 4 * int(nc)
+def _otis_header(reader: RangeReader, nvar: int):
+    """Read an OTIS elevation (nvar=1) or transport (nvar=2) header"""
+    offset = 0
+    ll, nx, ny, nc = reader.array(offset, ">i4", 4).astype("i8")
+    offset += 4 * 4
+    ylim = reader.array(offset, ">f4", 2).copy()
+    offset += 2 * 4
+    xlim = reader.array(offset, ">f4", 2).copy()
+    offset += 2 * 4
+    names = reader.array(offset, "|S4", nc)
+    offset += 4 * int(nc)
     # offsets of each constituent record
     records = {}
     for c in names:
+        # skip record markers
         offset += 8
         name = c.decode("utf8").rstrip()
         records[name] = offset
-        offset += 8 * nper * nx * ny
+        # skip to next constituent
+        offset += 8 * nvar * nx * ny
     return dict(nx=nx, ny=ny, xlim=xlim, ylim=ylim, records=records, end=offset)
 
 
-def _complex_variables(reader, header, nper, index, auto_complex):
+def _complex_variables(reader, header, nvar, index, auto_complex):
     """Lazy complex variables for each constituent"""
     dims = ("y", "x") if auto_complex else ("y", "x", "ri")
     variables = {}
@@ -1200,7 +1242,7 @@ def _complex_variables(reader, header, nper, index, auto_complex):
             header["ny"],
             header["nx"],
             ">c8",
-            nper=nper,
+            nvar=nvar,
             index=index,
             auto_complex=auto_complex,
         )
@@ -1210,7 +1252,7 @@ def _complex_variables(reader, header, nper, index, auto_complex):
 
 def _otis_elevation(reader: RangeReader, auto_complex: bool = True):
     """Read an OTIS elevation header and create a lazy dataset"""
-    h = _otis_header(reader, nper=1)
+    h = _otis_header(reader, nvar=1)
     x, y, _, _ = _otis_coords(h["nx"], h["ny"], h["xlim"], h["ylim"])
     variables = _complex_variables(reader, h, 1, 0, auto_complex)
     ds = xr.Dataset(data_vars=variables, coords=dict(x=x, y=y))
@@ -1219,7 +1261,7 @@ def _otis_elevation(reader: RangeReader, auto_complex: bool = True):
     ds.attrs["lineage"] = reader.name
     # add attributes for the real and imaginary parts if not auto_complex
     if not auto_complex:
-        ds.coords["ri"] = _ri_coordinate()
+        ds.coords["ri"] = _ri_variable()
     for field in ds.data_vars:
         ds[field].attrs.update(_attributes["z"]["elevation"])
     return ds, h
@@ -1227,7 +1269,7 @@ def _otis_elevation(reader: RangeReader, auto_complex: bool = True):
 
 def _otis_transport(reader: RangeReader, auto_complex: bool = True):
     """Read an OTIS transport header and create lazy datasets"""
-    h = _otis_header(reader, nper=2)
+    h = _otis_header(reader, nvar=2)
     x, y, dx, dy = _otis_coords(h["nx"], h["ny"], h["xlim"], h["ylim"])
     # zonal transports are on u-grid and meridional on v-grid
     U = _complex_variables(reader, h, 2, 0, auto_complex)
@@ -1240,7 +1282,7 @@ def _otis_transport(reader: RangeReader, auto_complex: bool = True):
         ds.attrs["lineage"] = reader.name
         # add attributes for the real and imaginary parts if not auto_complex
         if not auto_complex:
-            ds.coords["ri"] = _ri_coordinate()
+            ds.coords["ri"] = _ri_variable()
         for field in ds.data_vars:
             ds[field].attrs.update(_attributes[group]["transport"])
     return dsu, dsv, h
@@ -1252,15 +1294,19 @@ def _local_header(reader, offset, nint):
     dims = reader.array(offset, ">i4", nint).astype("i8")
     if np.any(dims <= 0):
         raise ValueError(f"Invalid local solution header at {offset}")
-    ylim = reader.array(offset + 4 * nint, ">f4", 2).astype(">f8")
-    xlim = reader.array(offset + 4 * nint + 8, ">f4", 2).astype(">f8")
-    return dims, xlim, ylim, offset + 4 * nint + 16
+    offset += 4 * nint
+    ylim = reader.array(offset, ">f4", 2).astype(">f8")
+    offset += 8
+    xlim = reader.array(offset, ">f4", 2).astype(">f8")
+    offset += 8
+    return dims, xlim, ylim, offset
 
 
 def _local_name(reader, offset):
     """Read the name of a local solution"""
     name = b"".join(reader.array(offset, "|S4", 5))
-    return name.decode("utf8").strip(), offset + 5 * 4
+    offset += 5 * 4
+    return name.decode("utf8").strip(), offset
 
 
 def _index_grid_locals(reader, offset):
@@ -1273,6 +1319,7 @@ def _index_grid_locals(reader, offset):
         NX, NY, ND = DIMS
         # get local solution name
         name, offset = _local_name(reader, offset)
+        # skip 8 bytes
         offset += 8
         # build local record
         records[name] = dict(
@@ -1284,6 +1331,7 @@ def _index_grid_locals(reader, offset):
             ix=offset,
             iy=offset + 4 * ND,
         )
+        # offset for next local solution
         offset += 8 * ND + 8
         # get bathymetry data of local solution
         records[name]["depth"] = offset
@@ -1306,6 +1354,7 @@ def _index_elevation_locals(reader, offset):
         offset += 4 * NC
         # get local solution name
         name, offset = _local_name(reader, offset)
+        # skip 8 bytes
         offset += 8
         # build local record
         rec = dict(
@@ -1318,6 +1367,7 @@ def _index_elevation_locals(reader, offset):
             iy=offset + 4 * NZ,
             records={},
         )
+        # offset for next local solution
         offset += 8 * NZ + 4
         # get elevation data of local solution for each constituent
         for c in names:
@@ -2192,7 +2242,8 @@ class OTISBackendEntrypoint(BackendEntrypoint):
         kind = _file_kind(path, kind)
         options = dict(storage_options=storage_options)
         if kind == "grid":
-            datasets = (open_otis_grid(path, **options),)
+            ds = open_otis_grid(path, **options)
+            datasets = (ds,)
         elif kind == "elevation":
             ds = open_otis_elevation(path, auto_complex=auto_complex, **options)
             datasets = (ds,)
