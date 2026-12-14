@@ -1,7 +1,7 @@
 #!/usr/bin/env python
 """
 GOT.py
-Written by Tyler Sutterley (11/2026)
+Written by Tyler Sutterley (12/2026)
 
 Reads ascii and netCDF4 files from Richard Ray's Goddard Ocean Tide (GOT) model
     https://earth.gsfc.nasa.gov/geo/data/ocean-tide-models
@@ -14,6 +14,8 @@ PYTHON DEPENDENCIES:
         https://docs.xarray.dev/en/stable/
 
 UPDATE HISTORY:
+    Updated 12/2026: convert from amplitude and phase with complex_amplitude
+        try to keep netCDF4 file reads as lazily loaded for non-dask cases
     Updated 11/2026: modified netCDF4 reader to allow regional projected models
     Updated 04/2026: added lineage attributes to save model filename(s)
     Updated 03/2026: use numpy functions to convert from degrees to radians
@@ -80,7 +82,12 @@ import xarray as xr
 import pyTMD.version
 import pyTMD.constituents
 import pyTMD.utilities
-from .dataset import combine_attrs, register_dataset_subaccessor
+from pyTMD.math import complex_amplitude
+from .dataset import (
+    combine_attrs,
+    lazy_map,
+    register_dataset_subaccessor,
+)
 
 # attempt imports
 dask = pyTMD.utilities.import_dependency("dask")
@@ -275,7 +282,7 @@ def open_got_ascii(
     # store the data variables
     var["data_vars"][cons] = {}
     var["data_vars"][cons]["dims"] = ("y", "x")
-    var["data_vars"][cons]["data"] = amp * np.exp(-1j * np.radians(ph))
+    var["data_vars"][cons]["data"] = complex_amplitude(amp, ph)
     # convert to xarray Dataset from the data dictionary
     ds = xr.Dataset.from_dict(var)
     # coerce to specified chunks
@@ -329,6 +336,10 @@ def open_got_netcdf(
             decode_coords=False,
             chunks=chunks,
         )
+        # gzip streams can only be read sequentially: read all values
+        # once rather than decompressing the file for every lazy read
+        if chunks is None:
+            tmp = tmp.load()
     else:
         tmp = xr.open_dataset(
             input_file,
@@ -343,7 +354,8 @@ def open_got_netcdf(
         # extract constituent from attribute
         cons = pyTMD.constituents._parse_name(tmp.attrs["Constituent"])
         # calculate complex form of constituent oscillation
-        ds[cons] = tmp.amplitude * np.exp(-1j * np.radians(tmp.phase))
+        # lazily-indexed data are only read and converted when accessed
+        ds[cons] = lazy_map(complex_amplitude, tmp.amplitude, tmp.phase)
         ds[cons].attrs["units"] = tmp["amplitude"].attrs.get("units")
     else:
         # create output xarray dataset for file and grab any

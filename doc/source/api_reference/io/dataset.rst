@@ -40,6 +40,16 @@ General Attributes and Methods
 
 .. autofunction:: pyTMD.io.dataset.register_dataarray_subaccessor
 
+.. autofunction:: pyTMD.io.dataset.lazy_variable
+
+.. autofunction:: pyTMD.io.dataset.meta_array
+
+.. autofunction:: pyTMD.io.dataset.infer_dtype
+
+.. autoclass:: pyTMD.io.dataset.LazyMapArray
+
+.. autofunction:: pyTMD.io.dataset.lazy_map
+
 .. autofunction:: pyTMD.io.dataset._transform
 
 .. autofunction:: pyTMD.io.dataset._coords

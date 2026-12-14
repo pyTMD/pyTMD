@@ -114,6 +114,8 @@ from .dataset import (
     combine_attrs,
     register_dataset_subaccessor,
     register_datatree_subaccessor,
+    lazy_map,
+    lazy_variable,
 )
 
 # attempt imports
@@ -703,7 +705,7 @@ def open_atlas_grid(
     offset = h["end"] + 8
     pmask = OTISRecordArray(reader, offset, ny, nx, ">i4")
     offset += 4 * nx * ny
-    ds["local"] = _lazy_variable(("y", "x"), pmask)
+    ds["local"] = lazy_variable(("y", "x"), pmask)
     # catalog and read local solutions
     offset += 8
     records = _index_grid_locals(reader, offset)
@@ -905,6 +907,20 @@ def _reopen(cls, path, storage_options):
     return cls(path, **storage_options)
 
 
+def _mask_bathymetry(hz: np.ndarray, mz: np.ndarray):
+    """
+    Wet points are where the mask is valid and bathymetry is positive
+
+    Parameters
+    ----------
+    hz: np.ndarray
+        Bathymetry values
+    mz: np.ndarray
+        Mask values
+    """
+    return np.minimum(mz, hz > 0)
+
+
 class OTISRecordArray(BackendArray):
     """
     Lazily read a global OTIS record stored as (ny, nx, nvar) values
@@ -998,34 +1014,7 @@ class OTISRecordArray(BackendArray):
         )
 
 
-class OTISMaskArray(BackendArray):
-    """
-    Lazily computed OTIS land-sea mask
-
-    Wet points are where the mask is valid and bathymetry is positive
-
-    Parameters
-    ----------
-    hz: OTISRecordArray
-        Bathymetry record
-    mz: OTISRecordArray
-        Mask record
-    """
-
-    def __init__(self, hz: OTISRecordArray, mz: OTISRecordArray):
-        self.hz, self.mz = hz, mz
-        self.shape, self.dtype = hz.shape, np.dtype("i4")
-
-    def _getitem(self, key):
-        return np.minimum(self.mz._getitem(key), self.hz._getitem(key) > 0)
-
-    def __getitem__(self, key):
-        return indexing.explicit_indexing_adapter(
-            key, self.shape, indexing.IndexingSupport.BASIC, self._getitem
-        )
-
-
-class LocalArray(BackendArray):
+class ATLASLocalArray(BackendArray):
     """
     Lazily read a local ATLAS record of ``n`` values
 
@@ -1127,13 +1116,6 @@ class LocalCoordinateArray(BackendArray):
         )
 
 
-def _lazy_variable(dims, array, attrs=None):
-    """Wrap a lazy array as an ``xarray.Variable``"""
-    data = indexing.LazilyIndexedArray(array)
-    data = indexing.MemoryCachedArray(indexing.CopyOnWriteArray(data))
-    return xr.Variable(dims, data, attrs=attrs)
-
-
 def _ri_variable():
     """Coordinate for the real and imaginary components"""
     attrs = dict(flag_values=[0, 1], flag_meanings="real imaginary")
@@ -1188,12 +1170,15 @@ def _otis_grid(reader: RangeReader, convert_longitudes: bool = True):
     # offset of mask record (1: wet point, 0: dry point)
     mz = OTISRecordArray(reader, offset, ny, nx, ">i4")
     offset += 4 * nx * ny
+    # lazily-indexed bathymetry and mask records
+    hz = xr.DataArray(lazy_variable(("y", "x"), hz))
+    mz = xr.DataArray(lazy_variable(("y", "x"), mz))
     # create lazy dataset
     x, y, _, _ = _otis_coords(nx, ny, xlim, ylim)
     ds = xr.Dataset(
         data_vars=dict(
-            bathymetry=_lazy_variable(("y", "x"), hz),
-            mask=_lazy_variable(("y", "x"), OTISMaskArray(hz, mz)),
+            bathymetry=hz,
+            mask=lazy_map(_mask_bathymetry, hz, mz),
         ),
         coords=dict(x=x, y=y),
     )
@@ -1246,7 +1231,7 @@ def _complex_variables(reader, header, nvar, index, auto_complex):
             index=index,
             auto_complex=auto_complex,
         )
-        variables[field] = _lazy_variable(dims, array)
+        variables[field] = lazy_variable(dims, array)
     return variables
 
 
@@ -1436,12 +1421,12 @@ def _local_datatree(reader, records, group, auto_complex=True):
             n, ix, iy = rec["nv"], rec["ivx"], rec["ivy"]
             sx, sy = 0.0, -DY / 2.0
         variables = dict(
-            y=_lazy_variable("i", LocalCoordinateArray(reader, iy, n, Y, sy)),
-            x=_lazy_variable("i", LocalCoordinateArray(reader, ix, n, X, sx)),
+            y=lazy_variable("i", LocalCoordinateArray(reader, iy, n, Y, sy)),
+            x=lazy_variable("i", LocalCoordinateArray(reader, ix, n, X, sx)),
         )
         if group == "grid":
-            depth = LocalArray(reader, rec["depth"], n, ">f4")
-            variables["bathymetry"] = _lazy_variable("i", depth)
+            depth = ATLASLocalArray(reader, rec["depth"], n, ">f4")
+            variables["bathymetry"] = lazy_variable("i", depth)
         else:
             dims = "i" if auto_complex else ("i", "ri")
             for field, offset in rec["records"].items():
@@ -1449,10 +1434,10 @@ def _local_datatree(reader, records, group, auto_complex=True):
                     offset = offset[0]
                 elif group == "v":
                     offset = offset[1]
-                array = LocalArray(
+                array = ATLASLocalArray(
                     reader, offset, n, ">c8", auto_complex=auto_complex
                 )
-                variables[field] = _lazy_variable(dims, array)
+                variables[field] = lazy_variable(dims, array)
         dtree[name] = xr.Dataset(variables)
         bounds = np.array([*rec["xlim"], *rec["ylim"]], dtype=">f4")
         dtree[name].attrs["bounds"] = bounds

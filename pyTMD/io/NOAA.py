@@ -1,7 +1,7 @@
 #!/usr/bin/env python
 """
 NOAA.py
-Written by Tyler Sutterley (04/2026)
+Written by Tyler Sutterley (12/2026)
 Query and parsing functions for NOAA webservices API
 
 PYTHON DEPENDENCIES:
@@ -11,6 +11,7 @@ PYTHON DEPENDENCIES:
         https://pandas.pydata.org
 
 UPDATE HISTORY:
+    Updated 12/2026: convert from amplitude and phase with complex_amplitude
     Updated 04/2026: added builder for XSLT 1.0 stylesheets
         allows retrieval of prediction stations coordinates
     Updated 01/2026: raise original exception in case of HTTPError
@@ -30,6 +31,7 @@ import numpy as np
 import pyTMD.constituents
 import pyTMD.utilities
 from pyTMD.io.dataset import Dataset
+from pyTMD.math import complex_amplitude
 
 # attempt imports
 pd = pyTMD.utilities.import_dependency("pandas")
@@ -364,7 +366,7 @@ class DataFrame(Dataset):
             Tide constituent ``Dataset``
         """
         # complex constituent oscillation(s)
-        hc = self._df.amplitude * np.exp(-1j * np.radians(self._df.phase))
+        hc = complex_amplitude(self._df.amplitude, self._df.phase, masked=False)
         # convert data series to xarray DataArray
         darr = hc.to_xarray().rename({"constNum": "constituent"})
         # assign constituent names as coordinates

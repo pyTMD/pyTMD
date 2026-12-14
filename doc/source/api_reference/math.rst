@@ -20,6 +20,8 @@
 
 .. autofunction:: pyTMD.math.rad2masec
 
+.. autofunction:: pyTMD.math.complex_amplitude
+
 .. autofunction:: pyTMD.math.polynomial_sum
 
 .. autofunction:: pyTMD.math.normalize_angle

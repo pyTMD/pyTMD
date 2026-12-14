@@ -60,9 +60,7 @@ Calling Sequence
 
 .. autoclass:: pyTMD.io.OTIS.OTISRecordArray
 
-.. autoclass:: pyTMD.io.OTIS.OTISMaskArray
-
-.. autoclass:: pyTMD.io.OTIS.LocalArray
+.. autoclass:: pyTMD.io.OTIS.ATLASLocalArray
 
 .. autoclass:: pyTMD.io.OTIS.LocalCoordinateArray
 

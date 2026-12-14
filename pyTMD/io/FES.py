@@ -1,7 +1,7 @@
 #!/usr/bin/env python
 """
 FES.py
-Written by Tyler Sutterley (04/2026)
+Written by Tyler Sutterley (12/2026)
 
 Reads ascii and netCDF4 files for FES tidal solutions provided by AVISO
     https://www.aviso.altimetry.fr/data/products/auxiliary-products/
@@ -15,6 +15,8 @@ PYTHON DEPENDENCIES:
         https://docs.xarray.dev/en/stable/
 
 UPDATE HISTORY:
+    Updated 12/2026: convert from amplitude and phase with complex_amplitude
+        try to keep netCDF4 file reads as lazily loaded for non-dask cases
     Updated 08/2026: regional windows via chunked open + Dataset.tmd.crop
         (isel_bounds lives in io.dataset; no open-time bounds kwarg)
     Updated 04/2026: added lineage attributes to save model filename(s)
@@ -76,7 +78,12 @@ import numpy as np
 import xarray as xr
 import pyTMD.constituents
 import pyTMD.utilities
-from .dataset import combine_attrs, register_dataset_subaccessor
+from pyTMD.math import complex_amplitude
+from .dataset import (
+    combine_attrs,
+    lazy_map,
+    register_dataset_subaccessor,
+)
 
 # attempt imports
 dask = pyTMD.utilities.import_dependency("dask")
@@ -266,7 +273,7 @@ def open_fes_ascii(
     # store the data variables
     var["data_vars"][cons] = {}
     var["data_vars"][cons]["dims"] = ("y", "x")
-    var["data_vars"][cons]["data"] = amp * np.exp(-1j * np.radians(ph))
+    var["data_vars"][cons]["data"] = complex_amplitude(amp, ph)
     # convert to xarray Dataset from the data dictionary
     ds = xr.Dataset.from_dict(var)
     # coerce to specified chunks
@@ -322,6 +329,10 @@ def open_fes_netcdf(
         # read gzipped netCDF4 file
         f = gzip.open(input_file, "rb")
         tmp = xr.open_dataset(f, mask_and_scale=True, chunks=chunks)
+        # gzip streams can only be read sequentially: read all values
+        # once rather than decompressing the file for every lazy read
+        if chunks is None:
+            tmp = tmp.load()
     else:
         tmp = xr.open_dataset(input_file, mask_and_scale=True, chunks=chunks)
     # parse model file for constituent identifier
@@ -345,14 +356,14 @@ def open_fes_netcdf(
     # amplitude and phase variable names
     amp_key = mapping_amp[kwargs["group"]]
     phase_key = mapping_ph[kwargs["group"]]
-    # valid where amplitude or phase is nonzero
-    valid_values = (tmp[amp_key] != 0) | (tmp[phase_key] != 0)
-    amplitude = tmp[amp_key].where(valid_values, drop=False)
-    phase = tmp[phase_key].where(valid_values, drop=False)
     # create output xarray dataset for file
     ds = xr.Dataset()
     # calculate complex form of constituent oscillation
-    ds[cons] = amplitude * np.exp(-1j * np.radians(phase))
+    # (masking values where both amplitude and phase are zero)
+    # lazily-indexed data are only read and converted when accessed
+    ds[cons] = lazy_map(
+        complex_amplitude, tmp[amp_key], tmp[phase_key], masked=True
+    )
     # rename coordinates
     ds = ds.rename(mapping_coords)
     # add attributes
@@ -443,7 +454,7 @@ def open_fes_native(
         amp = tmp[amp_key][nodes]
         phase = tmp[phase_key][nodes]
         # calculate complex form of constituent oscillation
-        ds[cons] = amp * np.exp(-1j * np.radians(phase))
+        ds[cons] = complex_amplitude(amp, phase)
         ds[cons].attrs["units"] = tmp[amp_key].attrs.get("units", "")
     # rename coordinates
     mapping_coords = dict(triangles="element", three="vertex", six="node")

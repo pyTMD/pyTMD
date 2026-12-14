@@ -22,6 +22,7 @@ PYTHON DEPENDENCIES:
 UPDATE HISTORY:
     Updated 12/2026: added check for unit conversions of one (can skip)
         updated pad function to try to keep lazily loaded datasets lazy
+        added functions for helping to keep datasets lazily loaded
     Updated 10/2026: added function to convert coordinates to geographic
         added grid cell area calculators for geographic and projected models
     Updated 08/2026: add isel_bounds; gridded crop uses index hyperslabs
@@ -58,10 +59,13 @@ import re
 import pint
 import pyproj
 import warnings
+import functools
 import numpy as np
 import xarray as xr
 from typing import Any
+from xarray.core import indexing
 from xarray.core.utils import equivalent
+from xarray.backends import BackendArray
 from pyTMD.math import greater_close, less_close
 
 # suppress warnings
@@ -77,6 +81,11 @@ __all__ = [
     "register_datatree_subaccessor",
     "register_dataset_subaccessor",
     "register_dataarray_subaccessor",
+    "meta_array",
+    "infer_dtype",
+    "lazy_variable",
+    "LazyMapArray",
+    "lazy_map",
     "_transform",
     "_coords",
 ]
@@ -1437,7 +1446,10 @@ class DataArray:
             da = self._da.copy(deep=False)
         else:
             # apply the conversion factor to the DataArray
-            da = self._da * conversion.magnitude
+            # while keeping lazily-loaded data lazy
+            scale = functools.partial(np.multiply, conversion.magnitude)
+            da = lazy_map(scale, self._da)
+            da.attrs = dict(self._da.attrs)
         # update units attribute of the DataArray
         da.attrs["units"] = str(conversion.units)
         return da
@@ -1458,7 +1470,10 @@ class DataArray:
             da = self._da.copy(deep=False)
         else:
             # apply the conversion factor to the DataArray
-            da = self._da * conversion.magnitude
+            # while keeping lazily-loaded data lazy
+            scale = functools.partial(np.multiply, conversion.magnitude)
+            da = lazy_map(scale, self._da)
+            da.attrs = dict(self._da.attrs)
         # update units attribute of the DataArray
         da.attrs["units"] = str(conversion.units)
         return da
@@ -1825,6 +1840,111 @@ def isel_bounds(
             x_name: slice(int(xind[0]), int(xind[-1]) + 1),
             y_name: slice(int(yind[0]), int(yind[-1]) + 1),
         }
+    )
+
+
+def meta_array(array):
+    """
+    Zero-size array with the dimensions and type of an array
+
+    Used to find the output type of a function without
+    reading any data (following ``dask.array.utils.meta_from_array``)
+
+    Parameters
+    ----------
+    array: xarray.DataArray or np.ndarray
+        Input array
+    """
+    return np.empty((0,) * array.ndim, dtype=array.dtype)
+
+
+def infer_dtype(func, *arrays):
+    """
+    Data type resulting from applying an elementwise function to arrays
+    (as ``dask.array.core.apply_infer_dtype``)
+
+    Parameters
+    ----------
+    func: callable
+        Elementwise function of the arrays
+    arrays: xarray.DataArray or np.ndarray
+        Input arrays
+    """
+    with np.errstate(all="ignore"):
+        return func(*map(meta_array, arrays)).dtype
+
+
+def lazy_variable(dims, array, attrs=None):
+    """
+    Wrap a lazy array as an ``xarray.Variable``
+
+    Parameters
+    ----------
+    dims: str or tuple
+        Dimension names of the variable
+    array: xarray.backends.BackendArray
+        Lazily-indexed array
+    attrs: dict or None, default None
+        Variable attributes
+    """
+    data = indexing.LazilyIndexedArray(array)
+    data = indexing.MemoryCachedArray(indexing.CopyOnWriteArray(data))
+    return xr.Variable(dims, data, attrs=attrs)
+
+
+class LazyMapArray(BackendArray):
+    """
+    Apply a function to lazily-indexed arrays when values are accessed
+
+    Parameters
+    ----------
+    func: callable
+        Elementwise function of the arrays
+    arrays: xarray.DataArray
+        Arrays with the same shape
+    """
+
+    def __init__(self, func, *arrays: xr.DataArray):
+        self.func = func
+        # only the variables are needed (no coordinates)
+        self.variables = [a.variable for a in arrays]
+        self.shape = self.variables[0].shape
+        self.dtype = infer_dtype(func, *arrays)
+
+    def _getitem(self, key):
+        # only read the requested values of each variable
+        return self.func(*(v[key].values for v in self.variables))
+
+    def __getitem__(self, key):
+        return indexing.explicit_indexing_adapter(
+            key, self.shape, indexing.IndexingSupport.BASIC, self._getitem
+        )
+
+
+def lazy_map(func, *arrays: xr.DataArray, **kwargs):
+    """
+    Apply an elementwise function to ``DataArrays`` without loading
+    lazily-indexed data (dask arrays remain dask arrays)
+
+    Parameters
+    ----------
+    func: callable
+        Elementwise function of the arrays
+    arrays: xarray.DataArray
+        Arrays with the same dimensions and coordinates
+    kwargs: dict
+        Keyword arguments for ``func``
+    """
+    func = functools.partial(func, **kwargs)
+    da = arrays[0]
+    if (da.chunks is None) and not da.variable._in_memory:
+        array = LazyMapArray(func, *arrays)
+        variable = lazy_variable(da.dims, array)
+        return xr.DataArray(variable, coords=da.coords, name=da.name)
+    # dask or in-memory arrays
+    dtype = infer_dtype(func, *arrays)
+    return xr.apply_ufunc(
+        func, *arrays, dask="parallelized", output_dtypes=[dtype]
     )
 
 

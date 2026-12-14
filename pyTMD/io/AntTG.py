@@ -1,7 +1,7 @@
 #!/usr/bin/env python
 """
 AntTG.py
-Written by Tyler Sutterley (11/2026)
+Written by Tyler Sutterley (12/2026)
 
 Reads constants from the Antarctic Tide Gauge (AntTG) database
 
@@ -13,6 +13,7 @@ PYTHON DEPENDENCIES:
         https://docs.xarray.dev/en/stable/
 
 UPDATE HISTORY:
+    Updated 12/2026: convert from amplitude and phase with complex_amplitude
     Written 11/2026
 """
 
@@ -22,6 +23,7 @@ import pathlib
 import numpy as np
 import xarray as xr
 import pyTMD.utilities
+from pyTMD.math import complex_amplitude
 
 __all__ = ["open_dataset"]
 
@@ -92,7 +94,7 @@ def open_dataset(input_file, chunks: int | dict | str | None = None):
     ph.mask = np.isnan(ph.data)
     # convert amplitude and phase to complex form
     hc = xr.DataArray(
-        amp * np.exp(-1j * np.radians(ph)),
+        complex_amplitude(amp, ph, masked=False),
         dims=("station", "constituent"),
         coords=dict(station=stations, constituent=constituents),
         attrs=dict(units="cm"),
