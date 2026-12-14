@@ -119,8 +119,6 @@ __all__ = [
     "is_valid_url",
     "Path",
     "URL",
-    "detect_format",
-    "detect_compression",
     "compressuser",
     "get_hash",
     "get_git_revision_hash",
@@ -553,52 +551,6 @@ class URL:
     def __truediv__(self, other):
         """Join URL components using the division operator"""
         return self.joinpath(other)
-
-
-def detect_format(filename: str | pathlib.Path) -> str:
-    """
-    Detect tide file format based on file extension
-
-    Parameters
-    ----------
-    filename: str or pathlib.Path
-        Model file
-
-    Returns
-    -------
-    format: str
-        Model format
-
-            - ``'ascii'``: ASCII format
-            - ``'netcdf'``: netCDF4 format
-    """
-    filename = Path(filename).resolve()
-    if re.search(r"(\.asc|\.d)(\.gz)?$", filename.name, re.IGNORECASE):
-        # FES or GOT ASCII formats
-        return "ascii"
-    elif re.search(r"\.nc(\.gz)?$", filename.name, re.IGNORECASE):
-        # FES or GOT netCDF4 formats
-        return "netcdf"
-    else:
-        raise ValueError(f"Unrecognized file format: {filename}")
-
-
-def detect_compression(filename: str | pathlib.Path) -> bool:
-    """
-    Detect if file is compressed based on file extension
-
-    Parameters
-    ----------
-    filename: str or pathlib.Path
-        Model file
-
-    Returns
-    -------
-    compressed: bool
-        Input file is ``gzip`` compressed
-    """
-    filename = Path(filename).resolve()
-    return bool(re.search(r"\.gz$", filename.name, re.IGNORECASE))
 
 
 def compressuser(filename: str | pathlib.Path):

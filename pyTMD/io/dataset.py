@@ -22,7 +22,8 @@ PYTHON DEPENDENCIES:
 UPDATE HISTORY:
     Updated 12/2026: added check for unit conversions of one (can skip)
         updated pad function to try to keep lazily loaded datasets lazy
-        added functions for helping to keep datasets lazily loaded
+        using functions for helping to keep datasets lazily loaded
+        moved some functions to new utilities module within io
     Updated 10/2026: added function to convert coordinates to geographic
         added grid cell area calculators for geographic and projected models
     Updated 08/2026: add isel_bounds; gridded crop uses index hyperslabs
@@ -62,11 +63,8 @@ import warnings
 import functools
 import numpy as np
 import xarray as xr
-from typing import Any
-from xarray.core import indexing
-from xarray.core.utils import equivalent
-from xarray.backends import BackendArray
 from pyTMD.math import greater_close, less_close
+from .utilities import combine_attrs, lazy_map
 
 # suppress warnings
 warnings.filterwarnings("ignore", category=UserWarning)
@@ -75,17 +73,10 @@ __all__ = [
     "DataTree",
     "Dataset",
     "DataArray",
-    "combine_attrs",
-    "equivalent_attrs",
     "isel_bounds",
     "register_datatree_subaccessor",
     "register_dataset_subaccessor",
     "register_dataarray_subaccessor",
-    "meta_array",
-    "infer_dtype",
-    "lazy_variable",
-    "LazyMapArray",
-    "lazy_map",
     "_transform",
     "_coords",
 ]
@@ -1841,197 +1832,6 @@ def isel_bounds(
             y_name: slice(int(yind[0]), int(yind[-1]) + 1),
         }
     )
-
-
-def meta_array(array):
-    """
-    Zero-size array with the dimensions and type of an array
-
-    Used to find the output type of a function without
-    reading any data (following ``dask.array.utils.meta_from_array``)
-
-    Parameters
-    ----------
-    array: xarray.DataArray or np.ndarray
-        Input array
-    """
-    return np.empty((0,) * array.ndim, dtype=array.dtype)
-
-
-def infer_dtype(func, *arrays):
-    """
-    Data type resulting from applying an elementwise function to arrays
-    (as ``dask.array.core.apply_infer_dtype``)
-
-    Parameters
-    ----------
-    func: callable
-        Elementwise function of the arrays
-    arrays: xarray.DataArray or np.ndarray
-        Input arrays
-    """
-    with np.errstate(all="ignore"):
-        return func(*map(meta_array, arrays)).dtype
-
-
-def lazy_variable(dims, array, attrs=None):
-    """
-    Wrap a lazy array as an ``xarray.Variable``
-
-    Parameters
-    ----------
-    dims: str or tuple
-        Dimension names of the variable
-    array: xarray.backends.BackendArray
-        Lazily-indexed array
-    attrs: dict or None, default None
-        Variable attributes
-    """
-    data = indexing.LazilyIndexedArray(array)
-    data = indexing.MemoryCachedArray(indexing.CopyOnWriteArray(data))
-    return xr.Variable(dims, data, attrs=attrs)
-
-
-class LazyMapArray(BackendArray):
-    """
-    Apply a function to lazily-indexed arrays when values are accessed
-
-    Parameters
-    ----------
-    func: callable
-        Elementwise function of the arrays
-    arrays: xarray.DataArray
-        Arrays with the same shape
-    """
-
-    def __init__(self, func, *arrays: xr.DataArray):
-        self.func = func
-        # only the variables are needed (no coordinates)
-        self.variables = [a.variable for a in arrays]
-        self.shape = self.variables[0].shape
-        self.dtype = infer_dtype(func, *arrays)
-
-    def _getitem(self, key):
-        # only read the requested values of each variable
-        return self.func(*(v[key].values for v in self.variables))
-
-    def __getitem__(self, key):
-        return indexing.explicit_indexing_adapter(
-            key, self.shape, indexing.IndexingSupport.BASIC, self._getitem
-        )
-
-
-def lazy_map(func, *arrays: xr.DataArray, **kwargs):
-    """
-    Apply an elementwise function to ``DataArrays`` without loading
-    lazily-indexed data (dask arrays remain dask arrays)
-
-    Parameters
-    ----------
-    func: callable
-        Elementwise function of the arrays
-    arrays: xarray.DataArray
-        Arrays with the same dimensions and coordinates
-    kwargs: dict
-        Keyword arguments for ``func``
-    """
-    func = functools.partial(func, **kwargs)
-    da = arrays[0]
-    if (da.chunks is None) and not da.variable._in_memory:
-        array = LazyMapArray(func, *arrays)
-        variable = lazy_variable(da.dims, array)
-        return xr.DataArray(variable, coords=da.coords, name=da.name)
-    # dask or in-memory arrays
-    dtype = infer_dtype(func, *arrays)
-    return xr.apply_ufunc(
-        func, *arrays, dask="parallelized", output_dtypes=[dtype]
-    )
-
-
-def combine_attrs(
-    attrs_list: list[dict],
-    context: str | None,
-    **kwargs,
-) -> dict:
-    """
-    Combine attributes from multiple datasets into a single dictionary
-    merging conflicting values into a list
-
-    Parameters
-    ----------
-    attrs_list: list of dict
-        List of attribute dictionaries from multiple datasets
-    context: str
-        Context for the attributes being combined
-    skip_keys: list of str, default ["units"]
-        List of attribute keys to skip from comparison
-
-    Returns
-    -------
-    result: dict
-        Combined attributes dictionary
-    """
-    # set default keyword arguments
-    skip_keys = kwargs.get("skip_keys", ["units"])
-    # return an empty dictionary when no attributes are provided
-    if not attrs_list:
-        return {}
-    # initialize combined attributes with the first dictionary in the list
-    result = attrs_list[0].copy()
-    append_keys = set()
-    # for each attribute key, check if values are equivalent
-    for attrs in attrs_list:
-        for key, value in attrs.items():
-            # skip keys that have already been identified as conflicts
-            # and keys that should be skipped from comparison
-            if key in append_keys or key in skip_keys:
-                continue
-            # check if the attribute values are equivalent
-            if not equivalent_attrs(result.get(key), value):
-                append_keys.add(key)
-    # combine conflicting attributes into lists
-    for key in append_keys:
-        # build list of values for this key across all datasets
-        combined_values = []
-        for attrs in attrs_list:
-            # check if the key is present
-            # if a list or tuple: extend the combined values
-            # if a single value: append to the combined values
-            if key in attrs and isinstance(attrs[key], (list, tuple)):
-                combined_values.extend(attrs[key])
-            elif key in attrs:
-                combined_values.append(attrs[key])
-        # clean up combined results: removing duplicates and null values
-        result[key] = sorted(set(filter(None, combined_values)))
-        # if only one unique value remains, simplify back to a single value
-        if len(result[key]) == 1:
-            result[key] = result[key].pop()
-    # return the combined attributes
-    return result
-
-
-def equivalent_attrs(a: Any, b: Any) -> bool:
-    """
-    Check if two attribute values are equivalent (ignoring case for strings)
-
-    Adapted from ``xarray.structure.merge.equivalent_attrs``
-
-    Parameters
-    ----------
-    a: Any
-        First attribute value
-    b: Any
-        Second attribute value
-    """
-    # if both attributes are strings, compare them case-insensitively
-    if isinstance(a, str) and isinstance(b, str):
-        return equivalent(a.casefold(), b.casefold())
-    # otherwise, compare the attributes directly
-    # exceptions would indicate comparison is ambiguous
-    try:
-        return equivalent(a, b)
-    except (TypeError, ValueError):
-        return False
 
 
 def register_datatree_subaccessor(name):

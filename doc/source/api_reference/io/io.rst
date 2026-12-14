@@ -16,3 +16,4 @@ Input/output functions for reading and writing tidal data
     model.rst
     IERS.rst
     NOAA.rst
+    utilities.rst

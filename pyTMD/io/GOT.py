@@ -14,7 +14,7 @@ PYTHON DEPENDENCIES:
         https://docs.xarray.dev/en/stable/
 
 UPDATE HISTORY:
-    Updated 12/2026: convert from amplitude and phase with complex_amplitude
+    Updated 12/2026: convert from amplitude and phase with _complex_amplitude
         try to keep netCDF4 file reads as lazily loaded for non-dask cases
     Updated 11/2026: modified netCDF4 reader to allow regional projected models
     Updated 04/2026: added lineage attributes to save model filename(s)
@@ -82,11 +82,14 @@ import xarray as xr
 import pyTMD.version
 import pyTMD.constituents
 import pyTMD.utilities
-from pyTMD.math import complex_amplitude
-from .dataset import (
+from .dataset import register_dataset_subaccessor
+from .utilities import (
+    detect_format,
+    detect_compression,
+    open_netcdf,
     combine_attrs,
     lazy_map,
-    register_dataset_subaccessor,
+    _complex_amplitude,
 )
 
 # attempt imports
@@ -168,10 +171,10 @@ def open_got_dataset(
     """
     # detect file format if not provided
     if kwargs.get("format", None) is None:
-        kwargs["format"] = pyTMD.utilities.detect_format(input_file)
+        kwargs["format"] = detect_format(input_file)
     # detect if file is compressed if not provided
     if kwargs.get("compressed", None) is None:
-        kwargs["compressed"] = pyTMD.utilities.detect_compression(input_file)
+        kwargs["compressed"] = detect_compression(input_file)
     # read constituent from file
     if kwargs["format"] == "ascii":
         # GOT ascii constituent files
@@ -282,7 +285,7 @@ def open_got_ascii(
     # store the data variables
     var["data_vars"][cons] = {}
     var["data_vars"][cons]["dims"] = ("y", "x")
-    var["data_vars"][cons]["data"] = complex_amplitude(amp, ph)
+    var["data_vars"][cons]["data"] = _complex_amplitude(amp, ph)
     # convert to xarray Dataset from the data dictionary
     ds = xr.Dataset.from_dict(var)
     # coerce to specified chunks
@@ -311,7 +314,7 @@ def open_got_netcdf(
     input_file: str or pathlib.Path
         Model file
     chunks: int, dict, str, or None, default None
-        Variable chunk sizes for dask [see ``xarray.open_dataset``]
+        Variable chunk sizes for dask (see ``xarray.open_dataset``)
     compressed: bool, default False
         Input file is ``gzip`` compressed
 
@@ -322,31 +325,14 @@ def open_got_netcdf(
     """
     # set default keyword arguments
     kwargs.setdefault("compressed", False)
-    # tilde-expand input file
-    input_file = pyTMD.utilities.Path(input_file).resolve()
-    if isinstance(input_file, pathlib.Path) and not input_file.exists():
-        raise FileNotFoundError(f"File not found: {input_file}")
     # read the netCDF4-format file
-    if kwargs["compressed"]:
-        # read gzipped netCDF4 file
-        f = gzip.open(input_file, "rb")
-        tmp = xr.open_dataset(
-            f,
-            mask_and_scale=True,
-            decode_coords=False,
-            chunks=chunks,
-        )
-        # gzip streams can only be read sequentially: read all values
-        # once rather than decompressing the file for every lazy read
-        if chunks is None:
-            tmp = tmp.load()
-    else:
-        tmp = xr.open_dataset(
-            input_file,
-            mask_and_scale=True,
-            decode_coords=False,
-            chunks=chunks,
-        )
+    tmp = open_netcdf(
+        input_file,
+        compressed=kwargs["compressed"],
+        chunks=chunks,
+        mask_and_scale=True,
+        decode_coords=False,
+    )
     # check if dataset is a constituent file (or an auxiliary file)
     if "Constituent" in tmp.attrs:
         # create output xarray dataset for file
@@ -355,7 +341,7 @@ def open_got_netcdf(
         cons = pyTMD.constituents._parse_name(tmp.attrs["Constituent"])
         # calculate complex form of constituent oscillation
         # lazily-indexed data are only read and converted when accessed
-        ds[cons] = lazy_map(complex_amplitude, tmp.amplitude, tmp.phase)
+        ds[cons] = lazy_map(_complex_amplitude, tmp.amplitude, tmp.phase)
         ds[cons].attrs["units"] = tmp["amplitude"].attrs.get("units")
     else:
         # create output xarray dataset for file and grab any

@@ -1,7 +1,7 @@
 #!/usr/bin/env python
 """
 ATLAS.py
-Written by Tyler Sutterley (04/2026)
+Written by Tyler Sutterley (12/2026)
 
 Reads netCDF4 ATLAS tidal solutions provided by Oregon State University
 
@@ -10,6 +10,8 @@ PYTHON DEPENDENCIES:
         https://docs.xarray.dev/en/stable/
 
 UPDATE HISTORY:
+    Updated 12/2026: combine real and imaginary components with _combine_complex
+        try to keep netCDF4 file reads as lazily loaded for non-dask cases
     Updated 04/2026: added lineage attributes to save model filename(s)
     Updated 02/2026: make dataset and datatree accessors for ATLAS
         be subaccessors from dataset module
@@ -60,16 +62,19 @@ UPDATE HISTORY:
 
 from __future__ import annotations
 
-import gzip
 import pathlib
 import datetime
+import numpy as np
 import xarray as xr
 import pyTMD.version
 import pyTMD.utilities
-from .dataset import (
+from .dataset import register_dataset_subaccessor, register_datatree_subaccessor
+from .utilities import (
+    detect_compression,
+    open_netcdf,
     combine_attrs,
-    register_dataset_subaccessor,
-    register_datatree_subaccessor,
+    lazy_map,
+    _combine_complex,
 )
 
 # attempt imports
@@ -117,7 +122,7 @@ def open_dataset(
     if kwargs["group"] in ("u", "v"):
         # convert transports to currents and update attributes
         for c in ds2.tmd.constituents:
-            ds2[c] /= ds1["bathymetry"]
+            ds2[c] = lazy_map(np.divide, ds2[c], ds1["bathymetry"])
             units = str(ds2[c].tmd.units / ds1["bathymetry"].tmd.units)
             ds2[c].attrs["units"] = units
     # merge datasets
@@ -170,6 +175,7 @@ def open_mfdataset(
 def open_atlas_grid(
     input_file: str | pathlib.Path,
     group: str = "z",
+    chunks: int | dict | str | None = None,
     **kwargs,
 ):
     """
@@ -187,6 +193,8 @@ def open_atlas_grid(
             - ``'U'``: zonal depth-averaged transport
             - ``'v'``: meridional currents
             - ``'V'``: meridional depth-averaged transport
+    chunks: int, dict, str, or None, default None
+        Variable chunk sizes for dask (see ``xarray.open_dataset``)
     compressed: bool, default False
         Input file is ``gzip`` compressed
 
@@ -197,34 +205,29 @@ def open_atlas_grid(
     """
     # detect if file is compressed if not provided
     if kwargs.get("compressed", None) is None:
-        kwargs["compressed"] = pyTMD.utilities.detect_compression(input_file)
-    # tilde-expand input file
-    input_file = pyTMD.utilities.Path(input_file).resolve()
-    if isinstance(input_file, pathlib.Path) and not input_file.exists():
-        raise FileNotFoundError(f"File not found: {input_file}")
+        kwargs["compressed"] = detect_compression(input_file)
     # read the netCDF4-format file
-    if kwargs["compressed"]:
-        # read gzipped netCDF4 file
-        f = gzip.open(input_file, "rb")
-        tmp = xr.open_dataset(f, mask_and_scale=True)
-    else:
-        tmp = xr.open_dataset(input_file, mask_and_scale=True)
+    tmp = open_netcdf(
+        input_file,
+        compressed=kwargs["compressed"],
+        chunks=chunks,
+        mask_and_scale=True,
+    )
+    # mapping for bathymetry
+    mapping_wct = dict(z="hz", u="hu", v="hv")
+    # mapping for coordinate variables
+    mapping_coords = dict(
+        z=("lon_z", "lat_z"),
+        u=("lon_u", "lat_u"),
+        v=("lon_v", "lat_v"),
+    )
+    # get units attributes for model group
+    wct_key = mapping_wct[group.lower()]
+    lon_key, lat_key = mapping_coords[group.lower()]
     # read bathymetry and coordinates for variable group
-    if group == "z":
-        # get bathymetry at nodes
-        ds = tmp["hz"].T.to_dataset(name="bathymetry")
-        ds.coords["x"] = tmp["lon_z"]
-        ds.coords["y"] = tmp["lat_z"]
-    elif group in ("U", "u"):
-        # get bathymetry at nodes
-        ds = tmp["hu"].T.to_dataset(name="bathymetry")
-        ds.coords["x"] = tmp["lon_u"]
-        ds.coords["y"] = tmp["lat_u"]
-    elif group in ("V", "v"):
-        # get bathymetry at nodes
-        ds = tmp["hv"].T.to_dataset(name="bathymetry")
-        ds.coords["x"] = tmp["lon_v"]
-        ds.coords["y"] = tmp["lat_v"]
+    ds = tmp[wct_key].T.to_dataset(name="bathymetry")
+    ds.coords["x"] = tmp[lon_key]
+    ds.coords["y"] = tmp[lat_key]
     # mask invalid bathymetries
     ds = ds.where(ds.bathymetry != 0, None, drop=False)
     # swap dimension names
@@ -260,7 +263,7 @@ def open_atlas_dataset(
             - ``'v'``: meridional currents
             - ``'V'``: meridional depth-averaged transport
     chunks: int, dict, str, or None, default None
-        Variable chunk sizes for dask [see ``xarray.open_dataset``]
+        Variable chunk sizes for dask (see ``xarray.open_dataset``)
     compressed: bool, default False
         Input file is ``gzip`` compressed
 
@@ -271,35 +274,37 @@ def open_atlas_dataset(
     """
     # detect if file is compressed if not provided
     if kwargs.get("compressed", None) is None:
-        kwargs["compressed"] = pyTMD.utilities.detect_compression(input_file)
-    # tilde-expand input file
-    input_file = pyTMD.utilities.Path(input_file).resolve()
-    if isinstance(input_file, pathlib.Path) and not input_file.exists():
-        raise FileNotFoundError(f"File not found: {input_file}")
+        kwargs["compressed"] = detect_compression(input_file)
     # read the netCDF4-format file
-    if kwargs["compressed"]:
-        # read gzipped netCDF4 file
-        f = gzip.open(input_file, "rb")
-        tmp = xr.open_dataset(f, mask_and_scale=True, chunks=chunks)
-    else:
-        tmp = xr.open_dataset(input_file, mask_and_scale=True, chunks=chunks)
+    tmp = open_netcdf(
+        input_file,
+        compressed=kwargs["compressed"],
+        chunks=chunks,
+        mask_and_scale=True,
+    )
     # constituent name
     con = tmp["con"].values.astype("|S").tobytes().decode("utf-8").strip()
-    if group == "z":
-        ds = (tmp["hRe"].T + 1j * tmp["hIm"].T).to_dataset(name=con)
-        ds.coords["x"] = tmp["lon_z"]
-        ds.coords["y"] = tmp["lat_z"]
-        ds[con].attrs["units"] = tmp["hRe"].attrs.get("units")
-    elif group in ("U", "u"):
-        ds = (tmp["uRe"].T + 1j * tmp["uIm"].T).to_dataset(name=con)
-        ds.coords["x"] = tmp["lon_u"]
-        ds.coords["y"] = tmp["lat_u"]
-        ds[con].attrs["units"] = tmp["uRe"].attrs.get("units")
-    elif group in ("V", "v"):
-        ds = (tmp["vRe"].T + 1j * tmp["vIm"].T).to_dataset(name=con)
-        ds.coords["x"] = tmp["lon_v"]
-        ds.coords["y"] = tmp["lat_v"]
-        ds[con].attrs["units"] = tmp["vRe"].attrs.get("units")
+    # mapping for real and imaginary components
+    mapping_real = dict(z="hRe", u="URe", v="VRe")
+    mapping_imag = dict(z="hIm", u="UIm", v="VIm")
+    # mapping for coordinate variables
+    mapping_coords = dict(
+        z=("lon_z", "lat_z"),
+        u=("lon_u", "lat_u"),
+        v=("lon_v", "lat_v"),
+    )
+    # get units attributes for model group
+    real_key = mapping_real[group.lower()]
+    imag_key = mapping_imag[group.lower()]
+    lon_key, lat_key = mapping_coords[group.lower()]
+    units = tmp[real_key].attrs.get("units")
+    # combine real and imaginary components
+    # lazily-indexed data are only read and converted when accessed
+    darr = lazy_map(_combine_complex, tmp[real_key], tmp[imag_key], sign=1)
+    ds = darr.to_dataset(name=con)
+    ds.coords["x"] = tmp[lon_key]
+    ds.coords["y"] = tmp[lat_key]
+    ds[con].attrs["units"] = units
     # swap dimension names
     ds = ds.swap_dims(dict(nx="x", ny="y"))
     # add attributes

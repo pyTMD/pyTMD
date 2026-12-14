@@ -29,10 +29,6 @@ General Methods
 .. autoclass:: pyTMD.utilities.URL
    :members:
 
-.. autofunction:: pyTMD.utilities.detect_format
-
-.. autofunction:: pyTMD.utilities.detect_compression
-
 .. autofunction:: pyTMD.utilities.compressuser
 
 .. autofunction:: pyTMD.utilities.get_hash

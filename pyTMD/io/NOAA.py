@@ -11,7 +11,7 @@ PYTHON DEPENDENCIES:
         https://pandas.pydata.org
 
 UPDATE HISTORY:
-    Updated 12/2026: convert from amplitude and phase with complex_amplitude
+    Updated 12/2026: convert from amplitude and phase with _complex_amplitude
     Updated 04/2026: added builder for XSLT 1.0 stylesheets
         allows retrieval of prediction stations coordinates
     Updated 01/2026: raise original exception in case of HTTPError
@@ -30,8 +30,8 @@ import traceback
 import numpy as np
 import pyTMD.constituents
 import pyTMD.utilities
-from pyTMD.io.dataset import Dataset
-from pyTMD.math import complex_amplitude
+from .dataset import Dataset
+from .utilities import _complex_amplitude
 
 # attempt imports
 pd = pyTMD.utilities.import_dependency("pandas")
@@ -366,7 +366,9 @@ class DataFrame(Dataset):
             Tide constituent ``Dataset``
         """
         # complex constituent oscillation(s)
-        hc = complex_amplitude(self._df.amplitude, self._df.phase, masked=False)
+        hc = _complex_amplitude(
+            self._df.amplitude, self._df.phase, masked=False
+        )
         # convert data series to xarray DataArray
         darr = hc.to_xarray().rename({"constNum": "constituent"})
         # assign constituent names as coordinates

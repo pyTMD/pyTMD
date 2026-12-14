@@ -1,7 +1,7 @@
 #!/usr/bin/env python
 """
 math.py
-Written by Tyler Sutterley (12/2026)
+Written by Tyler Sutterley (10/2026)
 Special functions of mathematical physics
 
 PYTHON DEPENDENCIES:
@@ -12,7 +12,6 @@ PYTHON DEPENDENCIES:
         https://docs.scipy.org/doc/
 
 UPDATE HISTORY:
-    Updated 12/2026: added complex_amplitude function with mask option
     Updated 10/2026: added option to calculate exact factorial values
         set to False for cases with large arguments that would cause overflow
         added greater_close and less_close functions for array comparisons
@@ -47,7 +46,6 @@ __all__ = [
     "masec2rad",
     "rad2asec",
     "rad2masec",
-    "complex_amplitude",
     "polynomial_sum",
     "normalize_angle",
     "radius",
@@ -168,35 +166,6 @@ def rad2masec(x: float | np.ndarray):
         Input angle (radians)
     """
     return 3.6e9 * np.degrees(x)
-
-
-def complex_amplitude(
-    amplitude: np.ndarray, phase: np.ndarray, masked: bool = False
-):
-    """
-    Convert polar coordinates (amplitude and phase) to complex amplitudes
-
-    Parameters
-    ----------
-    amplitude: np.ndarray
-        Amplitude of the complex number
-    phase: np.ndarray
-        Phase of the complex number in degrees
-    masked: bool, default False
-        Mask values where both amplitude and phase are zero
-
-    Returns
-    -------
-    hc: np.ndarray
-        Complex amplitude of the constituent
-    """
-    # calculate complex amplitude from amplitude and phase lag
-    hc = amplitude * np.exp(-1j * np.radians(phase))
-    # valid where amplitude or phase is nonzero
-    if masked:
-        hc = np.where((amplitude != 0) | (phase != 0), hc, np.nan + 1j * np.nan)
-    # return the complex amplitudes
-    return hc
 
 
 # PURPOSE: calculate the sum of a polynomial function of time

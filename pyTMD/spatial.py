@@ -1,7 +1,7 @@
 #!/usr/bin/env python
 """
 spatial.py
-Written by Tyler Sutterley (08/2026)
+Written by Tyler Sutterley (12/2026)
 
 Spatial transformation routines
 
@@ -11,6 +11,7 @@ PYTHON DEPENDENCIES:
         https://numpy.org/doc/stable/user/numpy-for-matlab-users.html
 
 UPDATE HISTORY:
+    Updated 12/2026: fix handling of sign for degree in DMS functions
     Updated 08/2026: use np.hypot to calculate euclidean distances
     Updated 06/2026: use item() to extract scalars from 0-dimensional arrays
         standardize use of lambda (lmda) to denote longitudes
@@ -375,7 +376,7 @@ def to_dms(d: np.ndarray):
     second: np.ndarray
         Seconds (arcseconds)
     """
-    sign = np.sign(d)
+    sign = np.where(np.signbit(d), -1.0, 1.0)
     minute, second = np.divmod(np.abs(d) * 3600.0, 60.0)
     degree, minute = np.divmod(minute, 60.0)
     return (sign * degree, minute, second)
@@ -385,6 +386,7 @@ def from_dms(
     degree: np.ndarray,
     minute: np.ndarray,
     second: np.ndarray,
+    **kwargs,
 ):
     """
     Convert degrees, minutes and seconds to decimal degrees
@@ -397,13 +399,24 @@ def from_dms(
         Minutes (arcminutes)
     second: np.ndarray
         Seconds (arcseconds)
+    sign: np.ndarray or None, default None
+        Sign of the angle
+
+        if ``None`` it will be inferred from the degree array
 
     Returns
     -------
     d: np.ndarray
         Angle (decimal degrees)
     """
-    sign = np.sign(degree)
+    # default keyword arguments
+    kwargs.setdefault("sign", None)
+    # infer sign if not provided
+    if kwargs.get("sign") is None:
+        sign = np.where(np.signbit(degree), -1.0, 1.0)
+    else:
+        sign = np.where(np.signbit(kwargs["sign"]), -1.0, 1.0)
+    # compute decimal degrees from DMS components
     d = np.abs(degree) + minute / 60.0 + second / 3600.0
     return sign * d
 

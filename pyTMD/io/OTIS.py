@@ -105,17 +105,21 @@ from __future__ import division, annotations
 import pyproj
 import pathlib
 import warnings
+import functools
 import numpy as np
 import xarray as xr
 import pyTMD.utilities
 from xarray.backends import BackendArray, BackendEntrypoint
 from xarray.core import indexing
-from .dataset import (
+from .dataset import register_dataset_subaccessor, register_datatree_subaccessor
+from .utilities import (
     combine_attrs,
-    register_dataset_subaccessor,
-    register_datatree_subaccessor,
+    open_netcdf,
     lazy_map,
     lazy_variable,
+    _bathymetry_mask,
+    _combine_complex,
+    _transport_to_current,
 )
 
 # attempt imports
@@ -273,7 +277,7 @@ def open_dataset(
     if kwargs["group"] in ("u", "v"):
         # convert transports to currents and update attributes
         for c in ds.tmd.constituents:
-            ds[c] /= ds["bathymetry"]
+            ds[c] = lazy_map(_transport_to_current, ds[c], ds["bathymetry"])
             ds[c].attrs.update(_attributes[group]["current"])
     # return xarray dataset
     return ds
@@ -516,19 +520,19 @@ def open_tmd3_dataset(
             - ``'v'``: meridional currents
             - ``'V'``: meridional depth-averaged transport
     chunks: int, dict, str, or None, default None
-        Variable chunk sizes for dask [see ``xarray.open_dataset``]
+        Variable chunk sizes for dask (see ``xarray.open_dataset``)
 
     Returns
     -------
     ds: xarray.Dataset
         TMD3 tide model data
     """
-    # tilde-expand input file
-    input_file = pyTMD.utilities.Path(input_file).resolve()
-    if isinstance(input_file, pathlib.Path) and not input_file.exists():
-        raise FileNotFoundError(f"File not found: {input_file}")
     # read the netCDF4-format tide grid file
-    tmp = xr.open_dataset(input_file, mask_and_scale=True, chunks=chunks)
+    tmp = open_netcdf(
+        input_file,
+        chunks=chunks,
+        mask_and_scale=True,
+    )
     # replace constituents array with names
     constituents = tmp.constituents.attrs["constituent_order"].split()
     tmp["constituents"] = constituents
@@ -536,24 +540,26 @@ def open_tmd3_dataset(
     spatial_proj4 = tmp.mapping.attrs.get("spatial_proj4", 4326)
     # flip y orientation to be monotonically increasing
     tmp = tmp.reindex(y=tmp.y[::-1])
-    # convert imaginary component to negative to match convention
+    # mapping for real and imaginary components
+    mapping_real = dict(z="hRe", u="URe", v="VRe")
+    mapping_imag = dict(z="hIm", u="UIm", v="VIm")
     # get units attributes for model group
-    if group == "z":
-        ds = (tmp["hRe"] + -1j * tmp["hIm"]).to_dataset(dim="constituents")
-        units = tmp["hRe"].attrs.get("units")
-    elif group in ("U", "u"):
-        ds = (tmp["URe"] + -1j * tmp["UIm"]).to_dataset(dim="constituents")
-        units = tmp["URe"].attrs.get("units")
-    elif group in ("V", "v"):
-        ds = (tmp["VRe"] + -1j * tmp["VIm"]).to_dataset(dim="constituents")
-        units = tmp["VRe"].attrs.get("units")
+    real_key = mapping_real[group.lower()]
+    imag_key = mapping_imag[group.lower()]
+    units = tmp[real_key].attrs.get("units")
+    # combine real and imaginary components
+    # convert imaginary component to negative to match convention
+    # lazily-indexed data are only read and converted when accessed
+    darr = lazy_map(_combine_complex, tmp[real_key], tmp[imag_key], sign=-1)
+    ds = darr.to_dataset(dim="constituents")
     # read water column thickness, mask and flexure
     ds["mask"] = tmp["mask"]
     # convert bathymetry to float and rename to match
-    ds["bathymetry"] = tmp.wct.astype("f")
+    ds["bathymetry"] = lazy_map(np.asarray, tmp.wct, dtype="f")
     # convert flexure from percent to scale factor
     if hasattr(tmp, "flexure"):
-        ds["flexure"] = tmp.flexure.astype("f") / 100.0
+        scale = functools.partial(np.multiply, 1.0 / 100.0, dtype="f")
+        ds["flexure"] = lazy_map(scale, tmp.flexure)
     # add attributes
     for con in ds.data_vars:
         ds[con].attrs["units"] = units
@@ -907,20 +913,6 @@ def _reopen(cls, path, storage_options):
     return cls(path, **storage_options)
 
 
-def _mask_bathymetry(hz: np.ndarray, mz: np.ndarray):
-    """
-    Wet points are where the mask is valid and bathymetry is positive
-
-    Parameters
-    ----------
-    hz: np.ndarray
-        Bathymetry values
-    mz: np.ndarray
-        Mask values
-    """
-    return np.minimum(mz, hz > 0)
-
-
 class OTISRecordArray(BackendArray):
     """
     Lazily read a global OTIS record stored as (ny, nx, nvar) values
@@ -1178,7 +1170,7 @@ def _otis_grid(reader: RangeReader, convert_longitudes: bool = True):
     ds = xr.Dataset(
         data_vars=dict(
             bathymetry=hz,
-            mask=lazy_map(_mask_bathymetry, hz, mz),
+            mask=lazy_map(_bathymetry_mask, hz, mz),
         ),
         coords=dict(x=x, y=y),
     )
