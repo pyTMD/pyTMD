@@ -1,7 +1,7 @@
 #!/usr/bin/env python
 """
 FES.py
-Written by Tyler Sutterley (04/2026)
+Written by Tyler Sutterley (12/2026)
 
 Reads ascii and netCDF4 files for FES tidal solutions provided by AVISO
     https://www.aviso.altimetry.fr/data/products/auxiliary-products/
@@ -15,6 +15,8 @@ PYTHON DEPENDENCIES:
         https://docs.xarray.dev/en/stable/
 
 UPDATE HISTORY:
+    Updated 12/2026: convert from amplitude and phase with _complex_amplitude
+        try to keep netCDF4 file reads as lazily loaded for non-dask cases
     Updated 08/2026: regional windows via chunked open + Dataset.tmd.crop
         (isel_bounds lives in io.dataset; no open-time bounds kwarg)
     Updated 04/2026: added lineage attributes to save model filename(s)
@@ -74,9 +76,19 @@ import pathlib
 import datetime
 import numpy as np
 import xarray as xr
+from typing import Any
 import pyTMD.constituents
 import pyTMD.utilities
-from .dataset import combine_attrs, register_dataset_subaccessor
+import pyTMD.version
+from .dataset import register_dataset_subaccessor
+from .utilities import (
+    detect_format,
+    detect_compression,
+    open_netcdf,
+    combine_attrs,
+    lazy_map,
+    _complex_amplitude,
+)
 
 # attempt imports
 dask = pyTMD.utilities.import_dependency("dask")
@@ -161,10 +173,10 @@ def open_fes_dataset(
     """
     # detect file format if not provided
     if kwargs.get("format", None) is None:
-        kwargs["format"] = pyTMD.utilities.detect_format(input_file)
+        kwargs["format"] = detect_format(input_file)
     # detect if file is compressed if not provided
     if kwargs.get("compressed", None) is None:
-        kwargs["compressed"] = pyTMD.utilities.detect_compression(input_file)
+        kwargs["compressed"] = detect_compression(input_file)
     # open FES files based on format
     if kwargs["format"] == "ascii":
         # FES ascii constituent files
@@ -237,7 +249,7 @@ def open_fes_ascii(
     lat = np.linspace(latmin, latmax, nlat)
     lon = np.linspace(lonmin, lonmax, nlon)
     # data dictionary
-    var = dict(dims=("y", "x"), coords={}, data_vars={})
+    var: dict[str, Any] = dict(dims=("y", "x"), coords={}, data_vars={})
     var["coords"]["y"] = dict(data=lat.copy(), dims="y")
     var["coords"]["x"] = dict(data=lon.copy(), dims="x")
     # input amplitude and phase
@@ -266,7 +278,7 @@ def open_fes_ascii(
     # store the data variables
     var["data_vars"][cons] = {}
     var["data_vars"][cons]["dims"] = ("y", "x")
-    var["data_vars"][cons]["data"] = amp * np.exp(-1j * np.radians(ph))
+    var["data_vars"][cons]["data"] = _complex_amplitude(amp, ph)
     # convert to xarray Dataset from the data dictionary
     ds = xr.Dataset.from_dict(var)
     # coerce to specified chunks
@@ -299,7 +311,7 @@ def open_fes_netcdf(
             - ``'u'``: zonal currents
             - ``'v'``: meridional currents
     chunks: int, dict, str, or None, default None
-        Variable chunk sizes for dask [see ``xarray.open_dataset``].
+        Variable chunk sizes for dask (see ``xarray.open_dataset``).
         Pass a non-``None`` value (e.g. ``{}``) for regional workflows so
         :meth:`xarray.Dataset.tmd.crop` can hyperslab before compute.
     compressed: bool, default False
@@ -313,19 +325,15 @@ def open_fes_netcdf(
     # set default keyword arguments
     kwargs.setdefault("group", "z")
     kwargs.setdefault("compressed", False)
-    # tilde-expand input file
-    input_file = pyTMD.utilities.Path(input_file).resolve()
-    if isinstance(input_file, pathlib.Path) and not input_file.exists():
-        raise FileNotFoundError(f"File not found: {input_file}")
     # read the netCDF4-format file
-    if kwargs["compressed"]:
-        # read gzipped netCDF4 file
-        f = gzip.open(input_file, "rb")
-        tmp = xr.open_dataset(f, mask_and_scale=True, chunks=chunks)
-    else:
-        tmp = xr.open_dataset(input_file, mask_and_scale=True, chunks=chunks)
+    tmp = open_netcdf(
+        input_file,
+        compressed=kwargs["compressed"],
+        chunks=chunks,
+        mask_and_scale=True,
+    )
     # parse model file for constituent identifier
-    cons = pyTMD.constituents._parse_name(input_file.stem)
+    cons = pyTMD.constituents._parse_name(pathlib.Path(input_file).stem)
     # amplitude and phase components for different versions
     if "Ha" in tmp.variables:
         # FES2012 variable names
@@ -345,14 +353,14 @@ def open_fes_netcdf(
     # amplitude and phase variable names
     amp_key = mapping_amp[kwargs["group"]]
     phase_key = mapping_ph[kwargs["group"]]
-    # valid where amplitude or phase is nonzero
-    valid_values = (tmp[amp_key] != 0) | (tmp[phase_key] != 0)
-    amplitude = tmp[amp_key].where(valid_values, drop=False)
-    phase = tmp[phase_key].where(valid_values, drop=False)
     # create output xarray dataset for file
     ds = xr.Dataset()
     # calculate complex form of constituent oscillation
-    ds[cons] = amplitude * np.exp(-1j * np.radians(phase))
+    # (masking values where both amplitude and phase are zero)
+    # lazily-indexed data are only read and converted when accessed
+    ds[cons] = lazy_map(
+        _complex_amplitude, tmp[amp_key], tmp[phase_key], masked=True
+    )
     # rename coordinates
     ds = ds.rename(mapping_coords)
     # add attributes
@@ -383,7 +391,7 @@ def open_fes_native(
             - ``'u'``: zonal currents
             - ``'v'``: meridional currents
     chunks: int, dict, str, or None, default None
-        Variable chunk sizes for dask [see ``xarray.open_dataset``]
+        Variable chunk sizes for dask (see ``xarray.open_dataset``)
     compressed: bool, default False
         Input file is ``gzip`` compressed
 
@@ -395,17 +403,13 @@ def open_fes_native(
     # set default keyword arguments
     kwargs.setdefault("group", "z")
     kwargs.setdefault("compressed", False)
-    # tilde-expand input file
-    input_file = pyTMD.utilities.Path(input_file).resolve()
-    if isinstance(input_file, pathlib.Path) and not input_file.exists():
-        raise FileNotFoundError(f"File not found: {input_file}")
     # read the unstructured netCDF4-format file
-    if kwargs["compressed"]:
-        # read gzipped netCDF4 file
-        f = gzip.open(input_file, "rb")
-        tmp = xr.open_dataset(f, mask_and_scale=True, chunks=chunks)
-    else:
-        tmp = xr.open_dataset(input_file, mask_and_scale=True, chunks=chunks)
+    tmp = open_netcdf(
+        input_file,
+        compressed=kwargs["compressed"],
+        chunks=chunks,
+        mask_and_scale=True,
+    )
     # create output xarray dataset for file
     ds = xr.Dataset()
     # copy coordinate variables
@@ -432,18 +436,21 @@ def open_fes_native(
     ds["x"] = tmp["lon"][triangle]
     ds["y"] = tmp["lat"][triangle]
     # find amplitude variables in the dataset
-    variables = [v for v in tmp.data_vars if re.search(r"_amp(litude)?", v)]
+    # netCDF variable names are strings
+    names = [str(v) for v in tmp.data_vars]
+    variables = [v for v in names if re.search(r"_amp(litude)?", v)]
     # for each amplitude variable
     for amp_key in variables:
         # parse variable name for constituent id
         cons = pyTMD.constituents._parse_name(amp_key)
         # get the phase variable name
         phase_key = re.sub(r"_amp(litude)?", r"_phase", amp_key)
-        # amplitude and phase of finite element nodes
-        amp = tmp[amp_key][nodes]
-        phase = tmp[phase_key][nodes]
         # calculate complex form of constituent oscillation
-        ds[cons] = amp * np.exp(-1j * np.radians(phase))
+        # from amplitude and phase of finite element nodes
+        # lazily-indexed data are only read and converted when accessed
+        ds[cons] = lazy_map(
+            _complex_amplitude, tmp[amp_key][nodes], tmp[phase_key][nodes]
+        )
         ds[cons].attrs["units"] = tmp[amp_key].attrs.get("units", "")
     # rename coordinates
     mapping_coords = dict(triangles="element", three="vertex", six="node")

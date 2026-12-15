@@ -1,7 +1,7 @@
 #!/usr/bin/env python
 """
 dataset.py
-Written by Tyler Sutterley (10/2026)
+Written by Tyler Sutterley (12/2026)
 An xarray.Dataset extension for tidal model data
 
 PYTHON DEPENDENCIES:
@@ -20,6 +20,10 @@ PYTHON DEPENDENCIES:
         https://docs.xarray.dev/en/stable/
 
 UPDATE HISTORY:
+    Updated 12/2026: added check for unit conversions of one (can skip)
+        updated pad function to try to keep lazily loaded datasets lazy
+        using functions for helping to keep datasets lazily loaded
+        moved some functions to new utilities module within io
     Updated 10/2026: added function to convert coordinates to geographic
         added grid cell area calculators for geographic and projected models
     Updated 08/2026: add isel_bounds; gridded crop uses index hyperslabs
@@ -56,11 +60,12 @@ import re
 import pint
 import pyproj
 import warnings
+import functools
 import numpy as np
 import xarray as xr
-from typing import Any
-from xarray.core.utils import equivalent
+import xarray.core.extensions
 from pyTMD.math import greater_close, less_close
+from .utilities import combine_attrs, lazy_map
 
 # suppress warnings
 warnings.filterwarnings("ignore", category=UserWarning)
@@ -69,8 +74,6 @@ __all__ = [
     "DataTree",
     "Dataset",
     "DataArray",
-    "combine_attrs",
-    "equivalent_attrs",
     "isel_bounds",
     "register_datatree_subaccessor",
     "register_dataset_subaccessor",
@@ -196,8 +199,8 @@ class DataTree:
 
     def interp(
         self,
-        x: np.ndarray,
-        y: np.ndarray,
+        x: xr.DataArray,
+        y: xr.DataArray,
         **kwargs,
     ):
         """
@@ -205,9 +208,9 @@ class DataTree:
 
         Parameters
         ----------
-        x: np.ndarray
+        x: xarray.DataArray
             Interpolation x-coordinates
-        y: np.ndarray
+        y: xarray.DataArray
             Interpolation y-coordinates
         """
         # create copy of datatree
@@ -444,8 +447,8 @@ class Dataset:
 
     def barycentric_interp(
         self,
-        x: np.ndarray,
-        y: np.ndarray,
+        x: xr.DataArray,
+        y: xr.DataArray,
         **kwargs,
     ):
         """
@@ -454,9 +457,9 @@ class Dataset:
 
         Parameters
         ----------
-        x: np.ndarray
+        x: xarray.DataArray
             Interpolation x-coordinates
-        y: np.ndarray
+        y: xarray.DataArray
             Interpolation y-coordinates
         order: int
             Polynomial order of the triangular elements
@@ -879,8 +882,8 @@ class Dataset:
 
     def grid_interp(
         self,
-        x: np.ndarray,
-        y: np.ndarray,
+        x: np.ndarray | xr.DataArray,
+        y: np.ndarray | xr.DataArray,
         method="linear",
         **kwargs,
     ):
@@ -889,9 +892,9 @@ class Dataset:
 
         Parameters
         ----------
-        x: np.ndarray
+        x: np.ndarray or xarray.DataArray
             Interpolation x-coordinates
-        y: np.ndarray
+        y: np.ndarray or xarray.DataArray
             Interpolation y-coordinates
         method: str, default 'linear'
             Interpolation method
@@ -974,8 +977,8 @@ class Dataset:
 
     def interp(
         self,
-        x: np.ndarray,
-        y: np.ndarray,
+        x: xr.DataArray,
+        y: xr.DataArray,
         **kwargs,
     ):
         """
@@ -983,9 +986,9 @@ class Dataset:
 
         Parameters
         ----------
-        x: np.ndarray
+        x: xarray.DataArray
             Interpolation x-coordinates
-        y: np.ndarray
+        y: xarray.DataArray
             Interpolation y-coordinates
         extrapolate: bool, default False
             Spatially extrapolate values beyond model domain
@@ -1128,9 +1131,11 @@ class Dataset:
         x = xr.DataArray(self._x, dims="x").pad(
             x=n, mode="reflect", reflect_type="odd"
         )
+        # wrap dataset with indices (last n columns, all columns, first n)
+        nx = self._ds.sizes["x"]
+        indices = np.r_[np.arange(nx - n, nx), np.arange(nx), np.arange(n)]
         # pad dataset and re-assign x-coordinates
-        ds = self._ds.copy()
-        ds = ds.pad(x=n, mode="wrap").assign_coords(x=x)
+        ds = self._ds.isel(x=indices).assign_coords(x=x)
         # rechunk dataset (if specified)
         if chunks is not None:
             ds = ds.chunk(chunks)
@@ -1427,7 +1432,16 @@ class DataArray:
         """
         # convert to specified units
         conversion = value * self.quantity.to(units)
-        da = self._da * conversion.magnitude
+        # check if conversion factor is unity (can skip)
+        if conversion.magnitude == 1.0:
+            # skip multiplying by unity (keeps lazily-loaded data lazy)
+            da = self._da.copy(deep=False)
+        else:
+            # apply the conversion factor to the DataArray
+            # while keeping lazily-loaded data lazy
+            scale = functools.partial(np.multiply, conversion.magnitude)
+            da = lazy_map(scale, self._da, keep_attrs=True)
+        # update units attribute of the DataArray
         da.attrs["units"] = str(conversion.units)
         return da
 
@@ -1441,7 +1455,16 @@ class DataArray:
         """
         # convert to base units
         conversion = value * self.quantity.to_base_units()
-        da = self._da * conversion.magnitude
+        # check if conversion factor is unity (can skip)
+        if conversion.magnitude == 1.0:
+            # skip multiplying by unity (keeps lazily-loaded data lazy)
+            da = self._da.copy(deep=False)
+        else:
+            # apply the conversion factor to the DataArray
+            # while keeping lazily-loaded data lazy
+            scale = functools.partial(np.multiply, conversion.magnitude)
+            da = lazy_map(scale, self._da, keep_attrs=True)
+        # update units attribute of the DataArray
         da.attrs["units"] = str(conversion.units)
         return da
 
@@ -1810,92 +1833,6 @@ def isel_bounds(
     )
 
 
-def combine_attrs(
-    attrs_list: list[dict],
-    context: str | None,
-    **kwargs,
-) -> dict:
-    """
-    Combine attributes from multiple datasets into a single dictionary
-    merging conflicting values into a list
-
-    Parameters
-    ----------
-    attrs_list: list of dict
-        List of attribute dictionaries from multiple datasets
-    context: str
-        Context for the attributes being combined
-    skip_keys: list of str, default ["units"]
-        List of attribute keys to skip from comparison
-
-    Returns
-    -------
-    result: dict
-        Combined attributes dictionary
-    """
-    # set default keyword arguments
-    skip_keys = kwargs.get("skip_keys", ["units"])
-    # return an empty dictionary when no attributes are provided
-    if not attrs_list:
-        return {}
-    # initialize combined attributes with the first dictionary in the list
-    result = attrs_list[0].copy()
-    append_keys = set()
-    # for each attribute key, check if values are equivalent
-    for attrs in attrs_list:
-        for key, value in attrs.items():
-            # skip keys that have already been identified as conflicts
-            # and keys that should be skipped from comparison
-            if key in append_keys or key in skip_keys:
-                continue
-            # check if the attribute values are equivalent
-            if not equivalent_attrs(result.get(key), value):
-                append_keys.add(key)
-    # combine conflicting attributes into lists
-    for key in append_keys:
-        # build list of values for this key across all datasets
-        combined_values = []
-        for attrs in attrs_list:
-            # check if the key is present
-            # if a list or tuple: extend the combined values
-            # if a single value: append to the combined values
-            if key in attrs and isinstance(attrs[key], (list, tuple)):
-                combined_values.extend(attrs[key])
-            elif key in attrs:
-                combined_values.append(attrs[key])
-        # clean up combined results: removing duplicates and null values
-        result[key] = sorted(set(filter(None, combined_values)))
-        # if only one unique value remains, simplify back to a single value
-        if len(result[key]) == 1:
-            result[key] = result[key].pop()
-    # return the combined attributes
-    return result
-
-
-def equivalent_attrs(a: Any, b: Any) -> bool:
-    """
-    Check if two attribute values are equivalent (ignoring case for strings)
-
-    Adapted from ``xarray.structure.merge.equivalent_attrs``
-
-    Parameters
-    ----------
-    a: Any
-        First attribute value
-    b: Any
-        Second attribute value
-    """
-    # if both attributes are strings, compare them case-insensitively
-    if isinstance(a, str) and isinstance(b, str):
-        return equivalent(a.casefold(), b.casefold())
-    # otherwise, compare the attributes directly
-    # exceptions would indicate comparison is ambiguous
-    try:
-        return equivalent(a, b)
-    except (TypeError, ValueError):
-        return False
-
-
 def register_datatree_subaccessor(name):
     """Register a custom subaccessor on ``DataTree`` objects
 
@@ -1933,7 +1870,7 @@ def _transform(
     i1: np.ndarray,
     i2: np.ndarray,
     source_crs: str | int | dict = 4326,
-    target_crs: str | int | dict = None,
+    target_crs: str | int | dict | None = None,
     **kwargs,
 ):
     """
@@ -1967,11 +1904,9 @@ def _transform(
     if kwargs["direction"] not in ("FORWARD", "INVERSE", "IDENT"):
         raise ValueError("Invalid transformation direction")
     # get the coordinate reference system and transform
-    source_crs = pyproj.CRS.from_user_input(source_crs)
-    target_crs = pyproj.CRS.from_user_input(target_crs)
-    transformer = pyproj.Transformer.from_crs(
-        source_crs, target_crs, always_xy=True
-    )
+    source = pyproj.CRS.from_user_input(source_crs)
+    target = pyproj.CRS.from_user_input(target_crs)
+    transformer = pyproj.Transformer.from_crs(source, target, always_xy=True)
     # convert coordinate reference system
     o1, o2 = transformer.transform(i1, i2, **kwargs)
     # return the transformed coordinates
@@ -1982,7 +1917,7 @@ def _coords(
     x: np.ndarray,
     y: np.ndarray,
     source_crs: str | int | dict = 4326,
-    target_crs: str | int | dict = None,
+    target_crs: str | int | dict | None = None,
     **kwargs,
 ):
     """
@@ -2038,7 +1973,7 @@ def _coords(
     elif isinstance(kwargs["type"], str):
         # use provided coordinate data type
         # and verify that it is lowercase
-        coord_type = kwargs.get("type").lower()
+        coord_type = kwargs["type"].lower()
     else:
         raise ValueError("Coordinate data type must be a string")
     # convert coordinates to a new coordinate reference system

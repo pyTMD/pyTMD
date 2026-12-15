@@ -1,7 +1,7 @@
 #!/usr/bin/env python
 """
 spatial.py
-Written by Tyler Sutterley (08/2026)
+Written by Tyler Sutterley (12/2026)
 
 Spatial transformation routines
 
@@ -11,6 +11,7 @@ PYTHON DEPENDENCIES:
         https://numpy.org/doc/stable/user/numpy-for-matlab-users.html
 
 UPDATE HISTORY:
+    Updated 12/2026: fix handling of sign for degree in DMS functions
     Updated 08/2026: use np.hypot to calculate euclidean distances
     Updated 06/2026: use item() to extract scalars from 0-dimensional arrays
         standardize use of lambda (lmda) to denote longitudes
@@ -88,6 +89,8 @@ from __future__ import annotations
 
 import warnings
 import numpy as np
+
+from pyTMD.utilities import FloatLike, DataLike
 
 # get ellipsoid parameters
 from pyTMD.earth import _wgs84
@@ -375,7 +378,7 @@ def to_dms(d: np.ndarray):
     second: np.ndarray
         Seconds (arcseconds)
     """
-    sign = np.sign(d)
+    sign = np.where(np.signbit(d), -1.0, 1.0)
     minute, second = np.divmod(np.abs(d) * 3600.0, 60.0)
     degree, minute = np.divmod(minute, 60.0)
     return (sign * degree, minute, second)
@@ -385,6 +388,7 @@ def from_dms(
     degree: np.ndarray,
     minute: np.ndarray,
     second: np.ndarray,
+    **kwargs,
 ):
     """
     Convert degrees, minutes and seconds to decimal degrees
@@ -397,23 +401,34 @@ def from_dms(
         Minutes (arcminutes)
     second: np.ndarray
         Seconds (arcseconds)
+    sign: np.ndarray or None, default None
+        Sign of the angle
+
+        if ``None`` it will be inferred from the degree array
 
     Returns
     -------
     d: np.ndarray
         Angle (decimal degrees)
     """
-    sign = np.sign(degree)
+    # default keyword arguments
+    kwargs.setdefault("sign", None)
+    # infer sign if not provided
+    if kwargs.get("sign") is None:
+        sign = np.where(np.signbit(degree), -1.0, 1.0)
+    else:
+        sign = np.where(np.signbit(kwargs["sign"]), -1.0, 1.0)
+    # compute decimal degrees from DMS components
     d = np.abs(degree) + minute / 60.0 + second / 3600.0
     return sign * d
 
 
 def to_cartesian(
-    lon: np.ndarray,
-    lat: np.ndarray,
-    h: float | np.ndarray = 0.0,
-    a_axis: float = _wgs84.a_axis,
-    flat: float = _wgs84.flat,
+    lon: DataLike,
+    lat: DataLike,
+    h: DataLike = 0.0,
+    a_axis: FloatLike = _wgs84.a_axis,
+    flat: FloatLike = _wgs84.flat,
 ):
     """
     Converts geodetic coordinates to Cartesian coordinates
@@ -529,7 +544,7 @@ def to_geodetic(
     a_axis: float = _wgs84.a_axis,
     flat: float = _wgs84.flat,
     method: str = "bowring",
-    eps: float = np.finfo(np.float64).eps,
+    eps: FloatLike = np.finfo(np.float64).eps,
     iterations: int = 10,
 ):
     """
@@ -600,7 +615,7 @@ def _moritz_iterative(
     z: np.ndarray,
     a_axis: float = _wgs84.a_axis,
     flat: float = _wgs84.flat,
-    eps: float = np.finfo(np.float64).eps,
+    eps: FloatLike = np.finfo(np.float64).eps,
     iterations: int = 10,
 ):
     """
@@ -661,7 +676,7 @@ def _bowring_iterative(
     z: np.ndarray,
     a_axis: float = _wgs84.a_axis,
     flat: float = _wgs84.flat,
-    eps: float = np.finfo(np.float64).eps,
+    eps: FloatLike = np.finfo(np.float64).eps,
     iterations: int = 10,
 ):
     """

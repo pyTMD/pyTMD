@@ -39,6 +39,8 @@ from __future__ import annotations
 import numpy as np
 from scipy.special import factorial, gammaln
 
+from pyTMD.utilities import DataLike, IntLike
+
 __all__ = [
     "greater_close",
     "less_close",
@@ -63,8 +65,8 @@ __all__ = [
 
 
 def greater_close(
-    x1: np.ndarray,
-    x2: np.ndarray,
+    x1: DataLike,
+    x2: DataLike,
     rtol: float = 1e-5,
     atol: float = 1e-8,
     equal_nan: bool = False,
@@ -74,9 +76,9 @@ def greater_close(
 
     Parameters
     ----------
-    x1: np.ndarray
+    x1: float, np.ndarray or xarray.DataArray
         Input array
-    x2: np.ndarray
+    x2: float, np.ndarray or xarray.DataArray
         Other array
     rtol: float, default 1e-5
         Relative tolerance parameter
@@ -92,8 +94,8 @@ def greater_close(
 
 
 def less_close(
-    x1: np.ndarray,
-    x2: np.ndarray,
+    x1: DataLike,
+    x2: DataLike,
     rtol: float = 1e-5,
     atol: float = 1e-8,
     equal_nan: bool = False,
@@ -103,9 +105,9 @@ def less_close(
 
     Parameters
     ----------
-    x1: np.ndarray
+    x1: float, np.ndarray or xarray.DataArray
         Input array
-    x2: np.ndarray
+    x2: float, np.ndarray or xarray.DataArray
         Other array
     rtol: float, default 1e-5
         Relative tolerance parameter
@@ -120,49 +122,49 @@ def less_close(
     )
 
 
-def asec2rad(x: float | np.ndarray):
+def asec2rad(x: DataLike):
     """
     Convert angles from arcseconds to radians
 
     Parameters
     ----------
-    x: float or np.ndarray
+    x: float, np.ndarray or xarray.DataArray
         Input angle (arcseconds)
     """
     return np.radians(x / 3600.0)
 
 
-def masec2rad(x: float | np.ndarray):
+def masec2rad(x: DataLike):
     """
     Convert angles from microarcseconds to radians
 
     Parameters
     ----------
-    x: float or np.ndarray
+    x: float, np.ndarray or xarray.DataArray
         Input angle (microarcseconds)
     """
     return np.radians(x / 3.6e9)
 
 
-def rad2asec(x: float | np.ndarray):
+def rad2asec(x: DataLike):
     """
     Convert angles from radians to arcseconds
 
     Parameters
     ----------
-    x: float or np.ndarray
+    x: float, np.ndarray or xarray.DataArray
         Input angle (radians)
     """
     return 3600.0 * np.degrees(x)
 
 
-def rad2masec(x: float | np.ndarray):
+def rad2masec(x: DataLike):
     """
     Convert angles from radians to microarcseconds
 
     Parameters
     ----------
-    x: float or np.ndarray
+    x: float, np.ndarray or xarray.DataArray
         Input angle (radians)
     """
     return 3.6e9 * np.degrees(x)
@@ -171,7 +173,7 @@ def rad2masec(x: float | np.ndarray):
 # PURPOSE: calculate the sum of a polynomial function of time
 def polynomial_sum(
     coefficients: list | np.ndarray,
-    t: np.ndarray,
+    t: float | np.ndarray,
 ):
     """
     Calculates the sum of a polynomial function using Horner's method
@@ -181,7 +183,7 @@ def polynomial_sum(
     ----------
     coefficients: list or np.ndarray
         Leading coefficient of polynomials of increasing order
-    t: np.ndarray
+    t: float or np.ndarray
         Time for a given astronomical longitudes calculation
     """
     # convert time to array if importing a single value
@@ -190,7 +192,7 @@ def polynomial_sum(
 
 
 def normalize_angle(
-    theta: float | np.ndarray,
+    theta: DataLike,
     circle: float = 360.0,
 ):
     """
@@ -198,7 +200,7 @@ def normalize_angle(
 
     Parameters
     ----------
-    theta: float or np.ndarray
+    theta: float, np.ndarray or xarray.DataArray
         Angle to normalize
     circle: float, default 360.0
         Circle of the angle
@@ -207,20 +209,20 @@ def normalize_angle(
 
 
 def radius(
-    x: float | np.ndarray,
-    y: float | np.ndarray,
-    z: float | np.ndarray,
+    x: DataLike,
+    y: DataLike,
+    z: DataLike,
 ):
     """
     Calculate the radius from the origin to a point in 3-dimensional space
 
     Parameters
     ----------
-    x: float or np.ndarray
+    x: float, np.ndarray or xarray.DataArray
         x-coordinate of the point
-    y: float or np.ndarray
+    y: float, np.ndarray or xarray.DataArray
         y-coordinate of the point
-    z: float or np.ndarray
+    z: float, np.ndarray or xarray.DataArray
         z-coordinate of the point
     """
     return np.sqrt(x**2 + y**2 + z**2)
@@ -270,29 +272,29 @@ def rotate(
 
 
 def scalar_product(
-    x: float | np.ndarray,
-    y: float | np.ndarray,
-    z: float | np.ndarray,
-    u: float | np.ndarray,
-    v: float | np.ndarray,
-    w: float | np.ndarray,
+    x: DataLike,
+    y: DataLike,
+    z: DataLike,
+    u: DataLike,
+    v: DataLike,
+    w: DataLike,
 ):
     """
     Calculate the scalar product of two vectors in 3-dimensional space
 
     Parameters
     ----------
-    x: float or np.ndarray
+    x: float, np.ndarray or xarray.DataArray
         x-coordinate of the first vector
-    y: float or np.ndarray
+    y: float, np.ndarray or xarray.DataArray
         y-coordinate of the first vector
-    z: float or np.ndarray
+    z: float, np.ndarray or xarray.DataArray
         z-coordinate of the first vector
-    u: float or np.ndarray
+    u: float, np.ndarray or xarray.DataArray
         x-coordinate of the second vector
-    v: float or np.ndarray
+    v: float, np.ndarray or xarray.DataArray
         y-coordinate of the second vector
-    w: float or np.ndarray
+    w: float, np.ndarray or xarray.DataArray
         z-coordinate of the second vector
     """
     return x * u + y * v + z * w
@@ -322,9 +324,9 @@ def aliasing(
 
 
 def legendre(
-    l: int,
+    l: IntLike,
     x: np.ndarray,
-    m: int = 0,
+    m: IntLike = 0,
     norm: float = 1.0,
     exact: bool = True,
 ):
@@ -385,8 +387,8 @@ def legendre(
 
 
 def _assoc_legendre(
-    l: int,
-    m: int,
+    l: IntLike,
+    m: IntLike,
     x: np.ndarray,
     exact: bool = True,
 ):
@@ -456,13 +458,13 @@ def _assoc_legendre(
     return Plm
 
 
-def _condon_shortley(m: int | np.ndarray):
+def _condon_shortley(m: IntLike | np.ndarray):
     r"""
     Computes the Condon-Shortley phase :math:`(-1)^m` for order :math:`m`
 
     Parameters
     ----------
-    m: int or np.ndarray
+    m: int, np.integer or np.ndarray
         Order of the Legendre polynomials
     """
     return np.power(-1.0, m)

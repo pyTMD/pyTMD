@@ -560,6 +560,8 @@ def _greens_function(
     ) / (radius1 * radius2)
     alpha = np.arccos(scalar.clip(min=-1, max=1))
     # calculate spherical caps with areas equal to those of the grid cells
+    if area is None:
+        raise ValueError("Grid cell areas are required for Green's functions")
     rad_cap = np.sqrt(area / np.pi) / rad_e
     # replace colocated points to avoid singularities and overweighting
     # truncate minimum distances at one half of the spherical cap radius

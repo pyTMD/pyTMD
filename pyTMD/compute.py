@@ -162,6 +162,8 @@ import pathlib
 import numpy as np
 import xarray as xr
 from io import IOBase
+import pyTMD.astro
+import pyTMD.earth
 import pyTMD.io
 import pyTMD.predict
 import pyTMD.spatial
@@ -371,8 +373,10 @@ def tide_elevations(
     # get parameters for tide model
     if definition_file is not None:
         m = pyTMD.io.model(directory).from_file(definition_file)
-    else:
+    elif model is not None:
         m = pyTMD.io.model(directory).from_database(model)
+    else:
+        raise ValueError("A model name or definition file is required")
     # open dataset
     ds = m.open_dataset(
         group="z", chunks=kwargs["chunks"], append_node=kwargs["append_node"]
@@ -566,8 +570,10 @@ def tide_currents(
     # get parameters for tide model
     if definition_file is not None:
         m = pyTMD.io.model(directory).from_file(definition_file)
-    else:
+    elif model is not None:
         m = pyTMD.io.model(directory).from_database(model)
+    else:
+        raise ValueError("A model name or definition file is required")
     # open datatree with model currents
     dtree = m.open_datatree(group=["u", "v"], chunks=kwargs["chunks"])
     # subset to constituents
@@ -700,8 +706,10 @@ def tide_masks(
     # get parameters for tide model
     if definition_file is not None:
         m = pyTMD.io.model(directory).from_file(definition_file)
-    else:
+    elif model is not None:
         m = pyTMD.io.model(directory).from_database(model, group="z")
+    else:
+        raise ValueError("A model name or definition file is required")
     # reduce list of constituents to only those required for mask
     if m.multifile:
         m.parse_constituents()

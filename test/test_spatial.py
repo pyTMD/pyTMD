@@ -219,6 +219,22 @@ def test_DMS_to_degrees():
     assert np.all(d == expd)
 
 
+# PURPOSE: test the conversion of DMS to degrees using signed angles
+def test_signed_DMS_to_degrees():
+    # test a range of angles
+    degs = np.array([-0.0, 0.0])
+    mins = np.array([45, 45])
+    secs = np.array([0, 0])
+    d = pyTMD.spatial.from_dms(degs, mins, secs)
+    expd = np.array([-0.75, 0.75])
+    assert np.all(d == expd)
+    # switch to using sign argument
+    degs = np.array([0.0, 0.0])
+    sign = np.array([-1, 1])
+    d = pyTMD.spatial.from_dms(degs, mins, secs, sign=sign)
+    assert np.all(d == expd)
+
+
 # PURPOSE: test the conversion of ECEF to ENU coordinates
 def test_ECEF_to_ENU():
     Xexp, Yexp, Zexp = (3771793.968, 140253.342, 5124304.349)

@@ -34,8 +34,10 @@ from __future__ import annotations
 
 import numpy as np
 import xarray as xr
+from typing import Any
 import pyTMD.astro
 import pyTMD.constituents
+import pyTMD.earth
 import pyTMD.math
 import pyTMD.spatial
 
@@ -214,7 +216,9 @@ def body_tide(
     dep2 = 1.0 - 1.5 * np.sin(th) ** 2
 
     # create dictionary of tide potential parameters for each constituent
-    CTE = dict(dims=("time", "constituent"), coords={}, data_vars={})
+    CTE: dict[str, Any] = dict(
+        dims=("time", "constituent"), coords={}, data_vars={}
+    )
     # time and constituent coordinates
     for coord in ["time", "constituent"]:
         CTE["coords"][coord] = dict(dims=coord)

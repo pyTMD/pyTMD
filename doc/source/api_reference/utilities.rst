@@ -2,7 +2,7 @@
 ``pyTMD.utilities``
 ===================
 
-Download and management utilities for syncing files
+General utilities for package management and file downloads
 
 `Source code`__
 
@@ -13,7 +13,6 @@ General Methods
 ===============
 
 .. autoclass:: pyTMD.utilities.reify
-   :members:
 
 .. autofunction:: pyTMD.utilities.get_data_path
 
@@ -29,10 +28,6 @@ General Methods
 
 .. autoclass:: pyTMD.utilities.URL
    :members:
-
-.. autofunction:: pyTMD.utilities.detect_format
-
-.. autofunction:: pyTMD.utilities.detect_compression
 
 .. autofunction:: pyTMD.utilities.compressuser
 
@@ -51,6 +46,8 @@ General Methods
 .. autofunction:: pyTMD.utilities.get_unix_time
 
 .. autofunction:: pyTMD.utilities.even
+
+.. autofunction:: pyTMD.utilities.newer
 
 .. autofunction:: pyTMD.utilities.copy
 

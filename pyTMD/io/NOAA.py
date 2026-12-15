@@ -29,9 +29,8 @@ import traceback
 import numpy as np
 import pyTMD.constituents
 import pyTMD.utilities
-from pyTMD.io.dataset import Dataset
+from .dataset import Dataset
 
-# attempt imports
 pd = pyTMD.utilities.import_dependency("pandas")
 pandas_available = pyTMD.utilities.dependency_available("pandas")
 

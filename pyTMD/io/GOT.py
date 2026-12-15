@@ -1,7 +1,7 @@
 #!/usr/bin/env python
 """
 GOT.py
-Written by Tyler Sutterley (11/2026)
+Written by Tyler Sutterley (12/2026)
 
 Reads ascii and netCDF4 files from Richard Ray's Goddard Ocean Tide (GOT) model
     https://earth.gsfc.nasa.gov/geo/data/ocean-tide-models
@@ -14,6 +14,8 @@ PYTHON DEPENDENCIES:
         https://docs.xarray.dev/en/stable/
 
 UPDATE HISTORY:
+    Updated 12/2026: convert from amplitude and phase with _complex_amplitude
+        try to keep netCDF4 file reads as lazily loaded for non-dask cases
     Updated 11/2026: modified netCDF4 reader to allow regional projected models
     Updated 04/2026: added lineage attributes to save model filename(s)
     Updated 03/2026: use numpy functions to convert from degrees to radians
@@ -77,10 +79,19 @@ import pathlib
 import datetime
 import numpy as np
 import xarray as xr
+from typing import Any
 import pyTMD.version
 import pyTMD.constituents
 import pyTMD.utilities
-from .dataset import combine_attrs, register_dataset_subaccessor
+from .dataset import register_dataset_subaccessor
+from .utilities import (
+    detect_format,
+    detect_compression,
+    open_netcdf,
+    combine_attrs,
+    lazy_map,
+    _complex_amplitude,
+)
 
 # attempt imports
 dask = pyTMD.utilities.import_dependency("dask")
@@ -161,10 +172,10 @@ def open_got_dataset(
     """
     # detect file format if not provided
     if kwargs.get("format", None) is None:
-        kwargs["format"] = pyTMD.utilities.detect_format(input_file)
+        kwargs["format"] = detect_format(input_file)
     # detect if file is compressed if not provided
     if kwargs.get("compressed", None) is None:
-        kwargs["compressed"] = pyTMD.utilities.detect_compression(input_file)
+        kwargs["compressed"] = detect_compression(input_file)
     # read constituent from file
     if kwargs["format"] == "ascii":
         # GOT ascii constituent files
@@ -243,7 +254,7 @@ def open_got_ascii(
     lat = np.linspace(ilat[0], ilat[1], nlat)
     lon = np.linspace(ilon[0], ilon[1], nlon)
     # data dictionary
-    var = dict(dims=("y", "x"), coords={}, data_vars={})
+    var: dict[str, Any] = dict(dims=("y", "x"), coords={}, data_vars={})
     var["coords"]["y"] = dict(data=lat.copy(), dims="y")
     var["coords"]["x"] = dict(data=lon.copy(), dims="x")
     # input amplitude and phase
@@ -275,7 +286,7 @@ def open_got_ascii(
     # store the data variables
     var["data_vars"][cons] = {}
     var["data_vars"][cons]["dims"] = ("y", "x")
-    var["data_vars"][cons]["data"] = amp * np.exp(-1j * np.radians(ph))
+    var["data_vars"][cons]["data"] = _complex_amplitude(amp, ph)
     # convert to xarray Dataset from the data dictionary
     ds = xr.Dataset.from_dict(var)
     # coerce to specified chunks
@@ -304,7 +315,7 @@ def open_got_netcdf(
     input_file: str or pathlib.Path
         Model file
     chunks: int, dict, str, or None, default None
-        Variable chunk sizes for dask [see ``xarray.open_dataset``]
+        Variable chunk sizes for dask (see ``xarray.open_dataset``)
     compressed: bool, default False
         Input file is ``gzip`` compressed
 
@@ -315,27 +326,14 @@ def open_got_netcdf(
     """
     # set default keyword arguments
     kwargs.setdefault("compressed", False)
-    # tilde-expand input file
-    input_file = pyTMD.utilities.Path(input_file).resolve()
-    if isinstance(input_file, pathlib.Path) and not input_file.exists():
-        raise FileNotFoundError(f"File not found: {input_file}")
     # read the netCDF4-format file
-    if kwargs["compressed"]:
-        # read gzipped netCDF4 file
-        f = gzip.open(input_file, "rb")
-        tmp = xr.open_dataset(
-            f,
-            mask_and_scale=True,
-            decode_coords=False,
-            chunks=chunks,
-        )
-    else:
-        tmp = xr.open_dataset(
-            input_file,
-            mask_and_scale=True,
-            decode_coords=False,
-            chunks=chunks,
-        )
+    tmp = open_netcdf(
+        input_file,
+        compressed=kwargs["compressed"],
+        chunks=chunks,
+        mask_and_scale=True,
+        decode_coords=False,
+    )
     # check if dataset is a constituent file (or an auxiliary file)
     if "Constituent" in tmp.attrs:
         # create output xarray dataset for file
@@ -343,7 +341,8 @@ def open_got_netcdf(
         # extract constituent from attribute
         cons = pyTMD.constituents._parse_name(tmp.attrs["Constituent"])
         # calculate complex form of constituent oscillation
-        ds[cons] = tmp.amplitude * np.exp(-1j * np.radians(tmp.phase))
+        # lazily-indexed data are only read and converted when accessed
+        ds[cons] = lazy_map(_complex_amplitude, tmp.amplitude, tmp.phase)
         ds[cons].attrs["units"] = tmp["amplitude"].attrs.get("units")
     else:
         # create output xarray dataset for file and grab any

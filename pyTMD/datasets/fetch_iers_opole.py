@@ -46,7 +46,7 @@ _default_directory = pyTMD.utilities.get_cache_path()
 def fetch_iers_opole(
     directory: str | pathlib.Path = _default_directory,
     timeout: int | None = None,
-    mode: oct = 0o775,
+    mode: int = 0o775,
 ):
     """
     Download ocean pole tide map file from the IERS server

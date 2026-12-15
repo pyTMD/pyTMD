@@ -12,6 +12,7 @@ from . import OTIS
 from . import IERS
 from . import NOAA
 from . import dataset
+from . import utilities
 from .model import model, load_database
 
 # set environmental variable for anonymous s3 access

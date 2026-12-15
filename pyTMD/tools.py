@@ -42,7 +42,7 @@ import copy
 import pyproj
 import datetime
 import numpy as np
-import pyTMD.io.model
+from pyTMD.io.model import model as m
 import pyTMD.utilities
 
 # attempt imports
@@ -73,9 +73,7 @@ class widgets:
         )
 
         # dropdown menu for setting tide model
-        model_list = sorted(
-            pyTMD.io.model.ocean_elevation() + pyTMD.io.model.load_elevation()
-        )
+        model_list = sorted(m.load_elevation() + m.ocean_elevation())
         self.model = ipywidgets.Dropdown(
             options=model_list,
             value="GOT4.10",
@@ -253,7 +251,7 @@ class leaflet:
     # handle cursor movements for label
     def handle_interaction(self, **kwargs):
         if kwargs.get("type") == "mousemove":
-            lat, lon = kwargs.get("coordinates")
+            lat, lon = kwargs["coordinates"]
             lon = self.wrap_longitudes(lon)
             self.cursor.value = """Latitude: {d[0]:8.4f}\u00b0,
                 Longitude: {d[1]:8.4f}\u00b0""".format(d=[lat, lon])

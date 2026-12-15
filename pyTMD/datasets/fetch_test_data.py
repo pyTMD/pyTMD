@@ -1,7 +1,7 @@
 #!/usr/bin/env python
 """
 fetch_test_data.py
-Written by Tyler Sutterley (11/2026)
+Written by Tyler Sutterley (12/2026)
 Download files necessary to run the test suite
 
 CALLING SEQUENCE:
@@ -15,14 +15,11 @@ COMMAND LINE OPTIONS:
     --progress: display progress bars for file transfers
     -M X, --mode X: Local permissions mode of the files downloaded
 
-PYTHON DEPENDENCIES:
-    future: Compatibility layer between Python 2 and Python 3
-        https://python-future.org/
-
 PROGRAM DEPENDENCIES:
     utilities.py: download and management utilities for syncing files
 
 UPDATE HISTORY:
+    Updated 12/2026: migrate to use version 3 of the figshare API
     Updated 11/2026: add option to display progress bars for transfers
     Updated 09/2026: put try/except in fetch_test_data function
         verify existence of output directory in the download functions
@@ -53,14 +50,14 @@ _default_ssl_context = pyTMD.utilities._default_ssl_context
 # available providers
 _default_providers = ["zenodo", "figshare"]
 # repository API urls
-_figshare_api_url = "https://api.figshare.com/v2"
+_figshare_api_url = "https://api.figshare.com/v3"
 _zenodo_api_url = "https://zenodo.org/api"
 
 
 def fetch_test_data(
     directory: str | pathlib.Path = _default_directory,
     provider: list[str] = _default_providers,
-    mode: oct = 0o775,
+    mode: int = 0o775,
     **kwargs,
 ):
     """
@@ -100,11 +97,13 @@ def fetch_test_data(
                 _zenodo(directory=directory, **kwargs)
         except Exception as exc:
             # output error message and continue to next provider
-            logger.debug(f"Error fetching data from {p}: {exc}")
+            logger.warning(f"Error fetching data from {p}: {exc}")
             continue
         else:
-            # break loop if successful
-            break
+            # return from loop if successful
+            return
+    # raise an error if not successful for any provider
+    raise RuntimeError("Unable to fetch test data")
 
 
 # PURPOSE: download data files from figshare
@@ -116,7 +115,7 @@ def _figshare(
     context: ssl.SSLContext = _default_ssl_context,
     chunk: int = 16384,
     progress: bool = False,
-    mode: oct = 0o775,
+    mode: int = 0o775,
     **kwargs,
 ):
     """
@@ -148,13 +147,13 @@ def _figshare(
     directory.mkdir(parents=True, exist_ok=True, mode=mode)
     # figshare API host
     HOST = pyTMD.utilities.URL(_figshare_api_url)
-    articles_api = HOST.joinpath("articles", article)
+    items_api = HOST.joinpath("items", article)
     # Create and submit request and load JSON response
-    response = articles_api.load(timeout=timeout, context=context)
+    response = items_api.load(timeout=timeout, context=context)
     # for each file in the JSON response
     for f in response["files"]:
         # check if needing to include algorithm in the hash comparison
-        include_algorithm = re.match(r"md5\:", f["supplied_md5"])
+        include_algorithm = bool(re.match(r"md5\:", f["supplied_md5"]))
         # check if file already exists by matching MD5 checksums
         local_file = directory.joinpath(f["name"])
         original_md5 = pyTMD.utilities.get_hash(
@@ -179,7 +178,7 @@ def _figshare(
         if computed_md5 != f["supplied_md5"]:
             raise Exception(f"Checksum mismatch: {download.urlname}")
         # download file or extract files from zip
-        if extract and pathlib.Path(f["filename"]).suffix == ".zip":
+        if extract and pathlib.Path(f["name"]).suffix == ".zip":
             # extract the zip file into the local directory
             with zipfile.ZipFile(remote_buffer) as z:
                 # extract each file and set permissions
@@ -204,7 +203,7 @@ def _zenodo(
     context: ssl.SSLContext = _default_ssl_context,
     chunk: int = 16384,
     progress: bool = False,
-    mode: oct = 0o775,
+    mode: int = 0o775,
     **kwargs,
 ):
     """
@@ -249,7 +248,7 @@ def _zenodo(
         # check if file already exists by matching MD5 checksums
         local_file = directory.joinpath(f["filename"])
         # check if needing to include algorithm in the hash comparison
-        include_algorithm = re.match(r"md5\:", f["checksum"])
+        include_algorithm = bool(re.match(r"md5\:", f["checksum"]))
         original_md5 = pyTMD.utilities.get_hash(
             local_file, include_algorithm=include_algorithm
         )

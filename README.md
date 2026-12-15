@@ -24,8 +24,8 @@ Python-based tidal prediction software for estimating ocean, load, solid Earth a
     <td><b>Tests:</b></td>
     <td>
         <a href="https://pytmd.readthedocs.io/en/latest/?badge=latest" alt="Documentation Status"><img src="https://readthedocs.org/projects/pytmd/badge/?version=latest"></a>
-        <a href="https://github.com/pyTMD/pyTMD/actions/workflows/python-request.yml" alt="Build"><img src="https://github.com/pyTMD/pyTMD/actions/workflows/python-request.yml/badge.svg"></a>
-        <a href="https://github.com/pyTMD/pyTMD/actions/workflows/ruff-format.yml" alt="Ruff"><img src="https://github.com/pyTMD/pyTMD/actions/workflows/ruff-format.yml/badge.svg"></a>
+        <a href="https://github.com/pyTMD/pyTMD/actions/workflows/pytest-build.yml" alt="Build"><img src="https://github.com/pyTMD/pyTMD/actions/workflows/pytest-build.yml/badge.svg"></a>
+        <a href="https://github.com/pyTMD/pyTMD/actions/workflows/style-check.yml" alt="Ruff"><img src="https://github.com/pyTMD/pyTMD/actions/workflows/style-check.yml/badge.svg"></a>
     </td>
   </tr>
   <tr>

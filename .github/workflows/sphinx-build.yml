@@ -1,4 +1,4 @@
-name: "Sphinx Build"
+name: Sphinx Build
 
 on:
   pull_request:
