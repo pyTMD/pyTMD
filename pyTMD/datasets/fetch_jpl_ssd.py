@@ -37,10 +37,10 @@ from timescale.time import parse
 
 
 def fetch_jpl_ssd(
-    kernel="de440s.bsp",
+    kernel: str | None = "de440s.bsp",
     local: str | pathlib.Path | None = None,
     timeout: int | None = None,
-    mode: oct = 0o775,
+    mode: int = 0o775,
 ):
     """
     Download `planetary ephemerides kernels`__ from the JPL Solar
@@ -65,9 +65,11 @@ def fetch_jpl_ssd(
     if local is None:
         # local path to kernel file
         local = pyTMD.utilities.get_cache_path(kernel)
-    elif (kernel is None) and (local is not None):
+    else:
         # verify inputs for remote http host
         local = pathlib.Path(local).expanduser().absolute()
+    # use the local file name if a kernel is not specified
+    if kernel is None:
         kernel = local.name
     # remote host path to kernel file
     url = ["https://ssd.jpl.nasa.gov", "ftp", "eph", "planets", "bsp", kernel]

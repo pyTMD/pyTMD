@@ -104,7 +104,7 @@ _default_directory = pyTMD.utilities.get_cache_path()
 # PURPOSE: download local AVISO FES files with ftp server
 def fetch_aviso_fes(
     model: str,
-    directory: str | pathlib.Path | None = _default_directory,
+    directory: str | pathlib.Path = _default_directory,
     user: str = "",
     password: str = "",
     load: bool = False,
@@ -113,7 +113,7 @@ def fetch_aviso_fes(
     compressed: bool = False,
     timeout: int | None = None,
     progress: bool = False,
-    mode: oct = 0o775,
+    mode: int = 0o775,
 ):
     """
     Download AVISO FES global tide models from the AVISO FTP server
@@ -188,13 +188,13 @@ def fetch_aviso_fes(
 def _fes_tar(
     model: str,
     f: ftplib.FTP,
-    directory: str | pathlib.Path | None = _default_directory,
+    directory: str | pathlib.Path = _default_directory,
     load: bool = False,
     currents: bool = False,
     extrapolated: bool = False,
     compressed: bool = False,
     progress: bool = False,
-    mode: oct = 0o775,
+    mode: int = 0o775,
 ):
     """
     Download tar-compressed AVISO FES tide models from the AVISO FTP server
@@ -330,13 +330,13 @@ def _fes_tar(
 def _fes_list(
     model: str,
     f: ftplib.FTP,
-    directory: str | pathlib.Path | None = _default_directory,
+    directory: str | pathlib.Path = _default_directory,
     load: bool = False,
     currents: bool = False,
     extrapolated: bool = False,
     compressed: bool = False,
     progress: bool = False,
-    mode: oct = 0o775,
+    mode: int = 0o775,
 ):
     """
     Download AVISO FES2022 tide model files from the AVISO FTP server
@@ -507,7 +507,9 @@ def _ftp_download(
         # full path to output local file
         output = local_dir.joinpath(filename)
         # check if the local file exists
-        if output.exists() and _newer(mtime, output.stat().st_mtime):
+        if not output.exists():
+            pass
+        elif pyTMD.utilities.newer(mtime, output.stat().st_mtime):
             # check the modification time of the local file
             # if remote file is newer: overwrite the local file
             return
@@ -557,7 +559,9 @@ def _ftp_download(
             # full path to output local file
             output = local_dir.joinpath(*posixpath.split(filename))
             # check if the local file exists
-            if output.exists() and _newer(m.mtime, output.stat().st_mtime):
+            if not output.exists():
+                pass
+            elif pyTMD.utilities.newer(m.mtime, output.stat().st_mtime):
                 # check the modification time of the local file
                 # if remote file is newer: overwrite the local file
                 continue
@@ -566,7 +570,10 @@ def _ftp_download(
             # recursively create output directory if non-existent
             output.parent.mkdir(mode=mode, parents=True, exist_ok=True)
             # extract file to local directory
-            with tar.extractfile(m) as f_in, opener(output, "wb") as f_out:
+            # regular file members always have a file object
+            f_in = tar.extractfile(m)
+            assert f_in is not None
+            with f_in, opener(output, "wb") as f_out:
                 shutil.copyfileobj(f_in, f_out)
             # get last modified date of remote file within tar file
             # keep remote modification time of file and local access time
@@ -589,7 +596,9 @@ def _ftp_download(
         mdtm = f.sendcmd(f"MDTM {remote_file}")
         mtime = calendar.timegm(time.strptime(mdtm[4:], "%Y%m%d%H%M%S"))
         # check if the local file exists
-        if output.exists() and _newer(mtime, output.stat().st_mtime):
+        if not output.exists():
+            pass
+        elif pyTMD.utilities.newer(mtime, output.stat().st_mtime):
             # check the modification time of the local file
             # if remote file is newer: overwrite the local file
             return
@@ -605,21 +614,6 @@ def _ftp_download(
         # keep remote modification time of file and local access time
         os.utime(output, (output.stat().st_atime, mtime))
         output.chmod(mode=mode)
-
-
-# PURPOSE: compare the modification time of two files
-def _newer(t1: int, t2: int) -> bool:
-    """
-    Compare the modification time of two files
-
-    Parameters
-    ----------
-    t1: int
-        Modification time of first file
-    t2: int
-        Modification time of second file
-    """
-    return pyTMD.utilities.even(t1) <= pyTMD.utilities.even(t2)
 
 
 # PURPOSE: create argument parser
@@ -744,9 +738,10 @@ def main():
         # enter password securely from command-line
         args.password = getpass.getpass(f"Password for {args.user}@{HOST}: ")
     elif args.netrc.exists():
-        args.user, _, args.password = netrc.netrc(args.netrc).authenticators(
-            HOST
-        )
+        auth = netrc.netrc(args.netrc).authenticators(HOST)
+        if auth is None:
+            raise ValueError(f"No credentials for {HOST} in {args.netrc}")
+        args.user, _, args.password = auth
     elif args.user and not args.password:
         # enter password securely from command-line
         args.password = getpass.getpass(f"Password for {args.user}@{HOST}: ")
@@ -757,8 +752,8 @@ def main():
             fetch_aviso_fes(
                 m,
                 directory=args.directory,
-                user=args.user,
-                password=args.password,
+                user=args.user or "",
+                password=args.password or "",
                 load=args.load,
                 currents=args.currents,
                 extrapolated=args.extrapolated,

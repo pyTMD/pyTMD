@@ -2,9 +2,14 @@
 """
 utilities.py
 Written by Tyler Sutterley (12/2026)
-Download and management utilities for syncing time and auxiliary files
+General utilities for package management and file downloads
 
 PYTHON DEPENDENCIES:
+    numpy: Scientific Computing Tools For Python
+        https://numpy.org
+        https://numpy.org/doc/stable/user/numpy-for-matlab-users.html
+    xarray: N-D labeled arrays and datasets in Python
+        https://docs.xarray.dev/en/stable/
     lxml: processing XML and HTML in Python
         https://pypi.python.org/pypi/lxml
     packaging: reusable core utilities for Python packages
@@ -17,6 +22,7 @@ PYTHON DEPENDENCIES:
 UPDATE HISTORY:
     Updated 12/2026: use packaging to compare dependency versions
         fix url_split to handle more URL scheme cases
+        added typing aliases for scalars and arrays
     Updated 11/2026: add optional tqdm progress bars for file transfers
     Updated 06/2026: can use an environment variable to set cache directory
         this overrides the default platform-specific cache directory
@@ -87,27 +93,32 @@ import time
 import ftplib
 import shutil
 import socket
-import inspect
 import hashlib
 import logging
 import pathlib
 import calendar
 import warnings
 import importlib
+import importlib.metadata
+import importlib.util
 import posixpath
 import subprocess
 import lxml.etree
+import numpy as np
 import platformdirs
+import xarray as xr
+import urllib.error
+import urllib.request as urllib2
+from urllib.parse import urlencode, quote_plus, urlparse
+from http.cookiejar import CookieJar
+from collections.abc import Callable
+from typing import Any, BinaryIO, TextIO, TypeAlias
 
-if sys.version_info[0] == 2:
-    from urllib import urlencode, quote_plus
-    from cookielib import CookieJar
-    from urlparse import urlparse
-    import urllib2
-else:
-    from urllib.parse import urlencode, quote_plus, urlparse
-    from http.cookiejar import CookieJar
-    import urllib.request as urllib2
+# scalars, including numpy scalars
+IntLike: TypeAlias = int | np.integer
+FloatLike: TypeAlias = float | np.floating
+# scalars, arrays or labeled arrays for elementwise functions
+DataLike: TypeAlias = FloatLike | np.ndarray | xr.DataArray
 
 __all__ = [
     "reify",
@@ -128,6 +139,7 @@ __all__ = [
     "build_logger",
     "get_unix_time",
     "even",
+    "newer",
     "copy",
     "symlink",
     "progress_bar",
@@ -180,7 +192,7 @@ def get_data_path(relpath: list | str | pathlib.Path):
         Relative path
     """
     # current file path
-    filename = inspect.getframeinfo(inspect.currentframe()).filename
+    filename = __file__
     filepath = pathlib.Path(filename).absolute().parent
     if isinstance(relpath, list):
         # use *splat operator to extract from list
@@ -192,8 +204,8 @@ def get_data_path(relpath: list | str | pathlib.Path):
 # PURPOSE: get the path to the user cache directory
 def get_cache_path(
     relpath: list | str | pathlib.Path | None = None,
-    appname="pytmd",
-):
+    appname: str = "pytmd",
+) -> pathlib.Path:
     """
     Get the path to the user cache directory for an application
 
@@ -338,13 +350,13 @@ def dependency_available(
     return True
 
 
-def is_valid_url(url: str) -> bool:
+def is_valid_url(url: str | pathlib.Path) -> bool:
     """
     Checks if a string is a valid URL
 
     Parameters
     ----------
-    url: str
+    url: str or pathlib.Path
         URL to check
     """
     try:
@@ -394,12 +406,12 @@ class URL:
         else:
             return cls("/".join([*parts]))
 
-    def joinpath(self, *pathsegments: list[str]):
+    def joinpath(self, *pathsegments: str):
         """Append URL components to existing
 
         Parameters
         ----------
-        pathsegments: list[str]
+        pathsegments: str
             URL components to append
         """
         return URL("/".join([*self._raw_paths, *pathsegments]))
@@ -424,7 +436,7 @@ class URL:
         """String representation of the ``URL`` object"""
         return self._components.geturl()
 
-    def get(self, *args, **kwargs):
+    def get(self, *args, **kwargs) -> io.BytesIO:
         """Get contents from URL"""
         if self.scheme.startswith("ftp"):
             host = [self.netloc, *url_split(self.path)]
@@ -574,7 +586,7 @@ def compressuser(filename: str | pathlib.Path):
 
 # PURPOSE: get the hash value of a file
 def get_hash(
-    local: str | io.IOBase | pathlib.Path,
+    local: str | io.BytesIO | pathlib.Path,
     algorithm: str = "md5",
     include_algorithm: bool = False,
 ):
@@ -591,7 +603,7 @@ def get_hash(
         Include the algorithm name in the returned hash
     """
     # check if open file object or if local file exists
-    if isinstance(local, io.IOBase):
+    if isinstance(local, io.BytesIO):
         # generate checksum hash for a given type
         if algorithm in hashlib.algorithms_available:
             value = hashlib.new(algorithm, local.getvalue()).hexdigest()
@@ -632,7 +644,7 @@ def get_git_revision_hash(
         Return the shorted hash value
     """
     # get path to .git directory from current file path
-    filename = inspect.getframeinfo(inspect.currentframe()).filename
+    filename = __file__
     basepath = pathlib.Path(filename).absolute().parent.parent
     gitpath = basepath.joinpath(".git")
     # build command
@@ -648,7 +660,7 @@ def get_git_revision_hash(
 def get_git_status():
     """Get the status of a ``git`` repository as a boolean value"""
     # get path to .git directory from current file path
-    filename = inspect.getframeinfo(inspect.currentframe()).filename
+    filename = __file__
     basepath = pathlib.Path(filename).absolute().parent.parent
     gitpath = basepath.joinpath(".git")
     # build command
@@ -741,6 +753,30 @@ def build_logger(name: str, **kwargs):
     return logger
 
 
+# PURPOSE: evaluate an XPath expression that returns strings
+def _xpath_strings(tree: lxml.etree._ElementTree, path: str) -> list[str]:
+    """
+    Evaluate an XPath expression for attribute or text values
+
+    Parameters
+    ----------
+    tree: lxml.etree._ElementTree
+        Parsed document tree
+    path: str
+        XPath expression that selects attributes or text
+
+    Returns
+    -------
+    values: list
+        Selected values as strings
+    """
+    values = tree.xpath(path)
+    # attribute and text selections return lists of strings
+    if not isinstance(values, list):
+        raise TypeError(f"XPath expression does not return a list: {path}")
+    return [str(value) for value in values]
+
+
 # PURPOSE: returns the Unix timestamp value for a formatted date string
 def get_unix_time(
     time_string: str,
@@ -775,6 +811,26 @@ def even(value: float):
         Number to be rounded
     """
     return 2 * int(value // 2)
+
+
+# PURPOSE: compare the modification time of two files
+def newer(t1: float, t2: float) -> bool:
+    """
+    Compare the modification time of two files
+
+    Used for checking if remote files are newer than a local version
+
+    In the case of a remote file being newer: overwrite the local
+
+    Parameters
+    ----------
+    t1: float
+        Modification time of first file
+    t2: float
+        Modification time of second file
+    """
+    # check if the second file is newer than the first file
+    return even(t1) <= even(t2)
 
 
 # PURPOSE: make a copy of a file with all system information
@@ -903,7 +959,7 @@ def progress_bar(
     return pb
 
 
-def content_length(response: object) -> int | None:
+def content_length(response: Any) -> int | None:
     """
     Get the content length in bytes from a ``http`` response
 
@@ -950,10 +1006,10 @@ def ftp_size(ftp: ftplib.FTP, remote_path: str) -> int | None:
 
 
 def copyfileobj(
-    fsrc: object,
-    fdst: object,
+    fsrc: BinaryIO,
+    fdst: BinaryIO,
     length: int = 16384,
-    callback: object = None,
+    callback: Callable[[int], object] | None = None,
 ):
     """
     Copy the contents of a file-like object in chunks
@@ -973,7 +1029,7 @@ def copyfileobj(
     """
     # default buffer size for copying file-like objects
     if not length:
-        length = shutil.COPY_BUFSIZE
+        length = getattr(shutil, "COPY_BUFSIZE", 64 * 1024)
     # localize variable access to minimize overhead.
     fsrc_read = fsrc.read
     fdst_write = fdst.write
@@ -1051,12 +1107,12 @@ def check_ftp_connection(
         if encrypted:
             # use an encrypted (TLS) connection
             f = ftplib.FTP_TLS(HOST)
-            f.login(username, password)
+            f.login(username or "", password or "")
             f.prot_p()
         else:
             # use an unencrypted connection
             f = ftplib.FTP(HOST)
-            f.login(username, password)
+            f.login(username or "", password or "")
         # try sending a no-op command
         f.voidcmd("NOOP")
     except IOError:
@@ -1116,12 +1172,12 @@ def ftp_list(
         if encrypted:
             # use an encrypted (TLS) connection
             ftp = ftplib.FTP_TLS(HOST[0], timeout=timeout)
-            ftp.login(username, password)
+            ftp.login(username or "", password or "")
             ftp.prot_p()
         else:
             # use an unencrypted connection
             ftp = ftplib.FTP(HOST[0], timeout=timeout)
-            ftp.login(username, password)
+            ftp.login(username or "", password or "")
     except (socket.gaierror, IOError):
         raise RuntimeError(f"Unable to connect to {HOST[0]}")
     else:
@@ -1172,12 +1228,12 @@ def from_ftp(
     hash: str = "",
     chunk: int = 8192,
     verbose: bool = False,
-    fid: object = sys.stdout,
+    fid: TextIO = sys.stdout,
     label: str | None = None,
     progress: bool = False,
-    mode: oct = 0o775,
+    mode: int = 0o775,
     **kwargs,
-):
+) -> io.BytesIO:
     """
     Download a file from a ``ftp`` host
 
@@ -1201,7 +1257,7 @@ def from_ftp(
         Chunk size for transfer encoding
     verbose: bool, default False
         Print file transfer information
-    fid: object, default sys.stdout
+    fid: TextIO, default sys.stdout
         Open file object for logging file transfers if verbose
     label: str, default None
         Label for logging file transfer information if verbose
@@ -1230,12 +1286,12 @@ def from_ftp(
         if encrypted:
             # use an encrypted (TLS) connection
             ftp = ftplib.FTP_TLS(HOST[0], timeout=timeout)
-            ftp.login(username, password)
+            ftp.login(username or "", password or "")
             ftp.prot_p()
         else:
             # use an unencrypted connection
             ftp = ftplib.FTP(HOST[0], timeout=timeout)
-            ftp.login(username, password)
+            ftp.login(username or "", password or "")
     except (socket.gaierror, IOError):
         raise RuntimeError(f"Unable to connect to {HOST[0]}")
     else:
@@ -1253,7 +1309,7 @@ def from_ftp(
         # rewind to start of file object
         remote_buffer.seek(0)
         # save file basename with bytesIO object
-        remote_buffer.filename = HOST[-1]
+        remote_buffer.filename = HOST[-1]  # ty: ignore[missing-attribute]
         # generate checksum hash for remote file
         remote_hash = hashlib.md5(remote_buffer.getvalue()).hexdigest()
         # get last modified date of remote file and convert into unix time
@@ -1337,9 +1393,9 @@ def check_connection(
     except urllib2.HTTPError as exc:
         logging.debug(exc.code)
         raise
-    except urllib2.URLError as exc:
+    except urllib.error.URLError as exc:
         logging.debug(exc.reason)
-        exc.message = "Check internet connection"
+        exc.message = "Check internet connection"  # type: ignore
         raise
     else:
         return True
@@ -1394,18 +1450,18 @@ def http_list(
     except urllib2.HTTPError as exc:
         logging.debug(exc.code)
         raise
-    except urllib2.URLError as exc:
+    except urllib.error.URLError as exc:
         logging.debug(exc.reason)
-        exc.message = "Check internet connection"
+        exc.message = "Check internet connection"  # type: ignore
         raise
     else:
         # read and parse request for files (column names and modified times)
         tree = lxml.etree.parse(response, parser)
-        colnames = tree.xpath("//tr/td[not(@*)]//a/@href")
+        colnames = _xpath_strings(tree, "//tr/td[not(@*)]//a/@href")
         # get the Unix timestamp value for a modification time
         collastmod = [
             get_unix_time(i, format=format)
-            for i in tree.xpath('//tr/td[@align="right"][1]/text()')
+            for i in _xpath_strings(tree, '//tr/td[@align="right"][1]/text()')
         ]
         # reduce using regular expression pattern
         if pattern:
@@ -1433,12 +1489,12 @@ def from_http(
     chunk: int = 16384,
     headers: dict = {},
     verbose: bool = False,
-    fid: object = sys.stdout,
+    fid: TextIO = sys.stdout,
     label: str | None = None,
     progress: bool = False,
-    mode: oct = 0o775,
+    mode: int = 0o775,
     **kwargs,
-):
+) -> io.BytesIO:
     """
     Download a file from a ``http`` host
 
@@ -1460,7 +1516,7 @@ def from_http(
         Dictionary of headers to append from URL request
     verbose: bool, default False
         Print file transfer information
-    fid: object, default sys.stdout
+    fid: TextIO, default sys.stdout
         Open file object for logging file transfers if verbose
     label: str or None, default None
         Label for logging file transfer information if verbose
@@ -1491,9 +1547,9 @@ def from_http(
     except urllib2.HTTPError as exc:
         logging.debug(exc.code)
         raise
-    except urllib2.URLError as exc:
+    except urllib.error.URLError as exc:
         logging.debug(exc.reason)
-        exc.message = "Check internet connection"
+        exc.message = "Check internet connection"  # type: ignore
         raise
     else:
         # copy remote file contents to bytesIO object
@@ -1503,7 +1559,7 @@ def from_http(
             copyfileobj(response, remote_buffer, chunk, callback=pb.update)
         remote_buffer.seek(0)
         # save file basename with bytesIO object
-        remote_buffer.filename = HOST[-1]
+        remote_buffer.filename = HOST[-1]  # ty: ignore[missing-attribute]
         # copy headers from response
         headers.update({k.lower(): v for k, v in response.getheaders()})
         # generate checksum hash for remote file
@@ -1565,9 +1621,9 @@ def from_json(
     except urllib2.HTTPError as exc:
         logging.debug(exc.code)
         raise
-    except urllib2.URLError as exc:
+    except urllib.error.URLError as exc:
         logging.debug(exc.reason)
-        exc.message = "Check internet connection"
+        exc.message = "Check internet connection"  # type: ignore
         raise
     else:
         # copy headers from response
@@ -1656,18 +1712,22 @@ def iers_list(
     except urllib2.HTTPError as exc:
         logging.debug(exc.code)
         raise
-    except urllib2.URLError as exc:
+    except urllib.error.URLError as exc:
         logging.debug(exc.reason)
-        exc.message = "Check internet connection"
+        exc.message = "Check internet connection"  # type: ignore
         raise
     else:
         # read and parse request for files (column names and modified times)
         tree = lxml.etree.parse(response, parser)
-        colnames = tree.xpath('//tr/td[@class="$tdclass"][4]//a/@href')
+        colnames = _xpath_strings(
+            tree, '//tr/td[@class="$tdclass"][4]//a/@href'
+        )
         # get the Unix timestamp value for a modification time
         collastmod = [
             get_unix_time(i, format="%Y-%m-%d")
-            for i in tree.xpath('//tr/td[@class="$tdclass"][2]/span/text()')
+            for i in _xpath_strings(
+                tree, '//tr/td[@class="$tdclass"][2]/span/text()'
+            )
         ]
         # sort list of column names and last modified times in reverse order
         # return the list of column names and last modified times
@@ -1717,14 +1777,14 @@ def uhslc_list(
     except urllib2.HTTPError as exc:
         logging.debug(exc.code)
         raise
-    except urllib2.URLError as exc:
+    except urllib.error.URLError as exc:
         logging.debug(exc.reason)
-        exc.message = "Check internet connection"
+        exc.message = "Check internet connection"  # type: ignore
         raise
     else:
         # read and parse request for files
         tree = lxml.etree.parse(response, parser)
-        colnames = tree.xpath("//a/text()")
+        colnames = _xpath_strings(tree, "//a/text()")
         # reduce using regular expression pattern
         if pattern:
             i = [i for i, f in enumerate(colnames) if re.search(pattern, f)]

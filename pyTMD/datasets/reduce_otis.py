@@ -87,7 +87,7 @@ def reduce_otis(
     directory: str | pathlib.Path | None = _default_directory,
     bounds: list = 4 * [None],
     crs: str | int = "4326",
-    mode: oct = 0o775,
+    mode: int = 0o775,
     **kwargs,
 ):
     """

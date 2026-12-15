@@ -47,7 +47,9 @@ import numpy as np
 import xarray as xr
 import scipy.fftpack
 import scipy.spatial
+import pyTMD.math
 import pyTMD.spatial
+from pyTMD.utilities import DataLike
 
 __all__ = [
     "interp1d",
@@ -237,7 +239,7 @@ def extrapolate(
     X: np.ndarray,
     Y: np.ndarray,
     k: int = 1,
-    fill_value: float = None,
+    fill_value: float | None = None,
     cutoff: int | float = np.inf,
     is_geographic: bool = True,
     **kwargs,
@@ -382,7 +384,7 @@ def _query_tree(
     k: int = 1,
     power: int = 2,
     cutoff: int | float = np.inf,
-    fill_value: float = None,
+    fill_value: float | None = None,
     **kwargs,
 ):
     """
@@ -513,23 +515,23 @@ def barycentric(
 
 
 def _to_barycentric(
-    xv: np.ndarray,
-    yv: np.ndarray,
-    x: np.ndarray,
-    y: np.ndarray,
+    xv: np.ndarray | xr.DataArray,
+    yv: np.ndarray | xr.DataArray,
+    x: DataLike,
+    y: DataLike,
 ):
     """
     Convert coordinates to barycentric space
 
     Parameters
     ----------
-    xv: np.ndarray
+    xv: np.ndarray or xarray.DataArray
         x-coordinates of triangle vertices
-    yv: np.ndarray
+    yv: np.ndarray or xarray.DataArray
         y-coordinates of triangle vertices
-    x: np.ndarray
+    x: np.ndarray or xarray.DataArray
         Output x-coordinates
-    y: np.ndarray
+    y: np.ndarray or xarray.DataArray
         Output y-coordinates
 
     Returns
@@ -602,15 +604,15 @@ def _inside_triangle(
     return valid
 
 
-def _shape_functions(xi: np.ndarray, eta: np.ndarray, order: int):
+def _shape_functions(xi: DataLike, eta: DataLike, order: int):
     """
     Get the interpolating shape functions for a polynomial order
 
     Parameters
     ----------
-    xi: np.ndarray
+    xi: np.ndarray or xarray.DataArray
         Normalized barycentric (areal) xi-coordinates
-    eta: np.ndarray
+    eta: np.ndarray or xarray.DataArray
         Normalized barycentric (areal) eta-coordinates
     order: int
         Polynomial order of the triangular elements

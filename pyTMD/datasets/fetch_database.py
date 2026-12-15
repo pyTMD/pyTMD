@@ -20,6 +20,7 @@ UPDATE HISTORY:
 import os
 import logging
 import argparse
+import urllib.error
 import pyTMD.utilities
 
 
@@ -29,7 +30,7 @@ def fetch_database(
     repository: str = "pyTMD",
     branch: str = "main",
     timeout: int | None = 360,
-    mode: oct = 0o775,
+    mode: int = 0o775,
 ):
     """
     Downloads an updated pyTMD model JSON database file from
@@ -78,7 +79,7 @@ def fetch_database(
     except pyTMD.utilities.urllib2.HTTPError as exc:
         logger.info(msg)
         logger.debug(exc.code)
-    except pyTMD.utilities.urllib2.URLError as exc:
+    except urllib.error.URLError as exc:
         logger.info(msg)
         logger.debug(exc.reason)
 

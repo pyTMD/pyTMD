@@ -2,7 +2,7 @@
 ``pyTMD.utilities``
 ===================
 
-Download and management utilities for syncing files
+General utilities for package management and file downloads
 
 `Source code`__
 
@@ -46,6 +46,8 @@ General Methods
 .. autofunction:: pyTMD.utilities.get_unix_time
 
 .. autofunction:: pyTMD.utilities.even
+
+.. autofunction:: pyTMD.utilities.newer
 
 .. autofunction:: pyTMD.utilities.copy
 

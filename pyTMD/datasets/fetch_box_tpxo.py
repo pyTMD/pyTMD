@@ -113,13 +113,13 @@ def build_opener(
 def fetch_box_tpxo(
     model: str,
     folder_id: str,
-    directory: str | pathlib.Path | None = _default_directory,
+    directory: str | pathlib.Path = _default_directory,
     currents: bool = False,
     compressed: bool = False,
     timeout: int | None = None,
     chunk: int = 16384,
     progress: bool = False,
-    mode: oct = 0o775,
+    mode: int = 0o775,
     **kwargs,
 ):
     """

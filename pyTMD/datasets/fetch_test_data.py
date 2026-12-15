@@ -60,7 +60,7 @@ _zenodo_api_url = "https://zenodo.org/api"
 def fetch_test_data(
     directory: str | pathlib.Path = _default_directory,
     provider: list[str] = _default_providers,
-    mode: oct = 0o775,
+    mode: int = 0o775,
     **kwargs,
 ):
     """
@@ -116,7 +116,7 @@ def _figshare(
     context: ssl.SSLContext = _default_ssl_context,
     chunk: int = 16384,
     progress: bool = False,
-    mode: oct = 0o775,
+    mode: int = 0o775,
     **kwargs,
 ):
     """
@@ -154,7 +154,7 @@ def _figshare(
     # for each file in the JSON response
     for f in response["files"]:
         # check if needing to include algorithm in the hash comparison
-        include_algorithm = re.match(r"md5\:", f["supplied_md5"])
+        include_algorithm = bool(re.match(r"md5\:", f["supplied_md5"]))
         # check if file already exists by matching MD5 checksums
         local_file = directory.joinpath(f["name"])
         original_md5 = pyTMD.utilities.get_hash(
@@ -204,7 +204,7 @@ def _zenodo(
     context: ssl.SSLContext = _default_ssl_context,
     chunk: int = 16384,
     progress: bool = False,
-    mode: oct = 0o775,
+    mode: int = 0o775,
     **kwargs,
 ):
     """
@@ -249,7 +249,7 @@ def _zenodo(
         # check if file already exists by matching MD5 checksums
         local_file = directory.joinpath(f["filename"])
         # check if needing to include algorithm in the hash comparison
-        include_algorithm = re.match(r"md5\:", f["checksum"])
+        include_algorithm = bool(re.match(r"md5\:", f["checksum"]))
         original_md5 = pyTMD.utilities.get_hash(
             local_file, include_algorithm=include_algorithm
         )

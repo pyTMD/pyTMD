@@ -115,8 +115,10 @@ from __future__ import annotations
 import logging
 import numpy as np
 import xarray as xr
+from typing import Any
 import pyTMD.astro
 import pyTMD.constituents
+import pyTMD.earth
 import pyTMD.interpolate
 import pyTMD.math
 
@@ -271,8 +273,11 @@ def infer_minor(
         tinfer += result
         if hasattr(result, "constituents"):
             constituents.extend(result.constituents)
+    # no minor constituents were inferred
+    if not isinstance(tinfer, xr.DataArray | xr.Dataset):
+        return tinfer
     # check if chunks are present
-    if hasattr(tinfer, "chunks") and bool(tinfer.chunks):
+    if bool(tinfer.chunks):
         tinfer = tinfer.chunk(-1).compute()
     # update attributes for inferred constituents
     if hasattr(tinfer, "constituents"):
@@ -883,7 +888,7 @@ def _admittance_short_period(
         return None
 
     # create dictionary of admittances
-    admit = dict(dims=("constituent", "major"), coords={})
+    admit: dict[str, Any] = dict(dims=("constituent", "major"), coords={})
     admit["coords"]["constituent"] = dict(dims="constituent")
     admit["coords"]["constituent"]["data"] = constituents
     admit["coords"]["major"] = dict(dims="major")

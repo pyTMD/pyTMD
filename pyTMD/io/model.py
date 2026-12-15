@@ -94,8 +94,10 @@ import pyproj
 import pathlib
 import warnings
 import xarray as xr
+import xarray.core.formatting_html
 import pyTMD.utilities
 from collections.abc import Iterable
+from typing import IO, cast
 
 # suppress warnings
 warnings.filterwarnings("ignore", category=UserWarning)
@@ -236,7 +238,7 @@ class model:
     def from_database(
         self,
         name: str,
-        group: tuple = ("z", "u", "v"),
+        group: str | tuple = ("z", "u", "v"),
     ):
         """
         Create a model object from database of known tidal models
@@ -245,7 +247,7 @@ class model:
         ----------
         name: str
             Model name
-        group: tuple, default ('z', 'u', 'v')
+        group: str or tuple, default ('z', 'u', 'v')
             Model variable(s) to extract
         """
         # set working data directory if unset
@@ -296,7 +298,8 @@ class model:
         """
         # load and parse definition file
         if isinstance(definition_file, io.IOBase):
-            self.parse_json(definition_file)
+            # file objects are readable streams
+            self.parse_json(cast(IO, definition_file))
         elif isinstance(definition_file, (str, pathlib.Path)):
             definition_file = pyTMD.utilities.Path(definition_file)
             with definition_file.open(mode="r", encoding="utf8") as fid:
@@ -366,6 +369,8 @@ class model:
         """
         Returns the corrections group for the model
         """
+        if self.format is None:
+            raise ValueError("Model format is not set")
         part1, _, part2 = self.format.partition("-")
         if self.format in ("GOT-ascii",):
             return "perth3"
@@ -377,6 +382,8 @@ class model:
         """
         Returns the file format for the model
         """
+        if self.format is None:
+            raise ValueError("Model format is not set")
         part1, _, part2 = self.format.partition("-")
         if self.format in ("ATLAS-compact",):
             return part1
@@ -396,6 +403,8 @@ class model:
             if not hasattr(self, g):
                 continue
             return isinstance(self[g].model_file, list)
+        # no valid model groups
+        return False
 
     @property
     def crs(self):
@@ -592,13 +601,13 @@ class model:
         # return the complete output path
         return output_file
 
-    def parse_json(self, fid: io.IOBase):
+    def parse_json(self, fid: IO):
         """
         Load and parse ``JSON`` definition file
 
         Parameters
         ----------
-        fid: io.IOBase
+        fid: io.IOBase or typing.IO
             Open definition file object
         """
         # attempt to read and parse a JSON file
@@ -732,7 +741,7 @@ class model:
         self,
         group: str = "z",
         **kwargs,
-    ) -> list:
+    ) -> model:
         """
         Parses tide model files for a list of model constituents
 
@@ -792,7 +801,7 @@ class model:
 
     def reduce_constituents(
         self,
-        constituents: str | list,
+        constituents: str | list | None,
         group: str = "z",
     ):
         """
@@ -800,7 +809,7 @@ class model:
 
         Parameters
         ----------
-        constituents: str or list
+        constituents: str, list or None
             List of constituents names
         group: str, default 'z'
             Model group
@@ -817,13 +826,14 @@ class model:
         except ValueError as exc:
             return None
         # only run for multiple files
-        if isinstance(self[group].model_file, list):
+        model_constituents = self.constituents
+        if isinstance(self[group].model_file, list) and model_constituents:
             # multiple file case
             # filter model files to constituents
             self[group].model_file = [
-                self[group].model_file[self.constituents.index(c)]
+                self[group].model_file[model_constituents.index(c)]
                 for c in constituents
-                if (c in self.constituents)
+                if (c in model_constituents)
             ]
         # update list of constituents
         self.parse_constituents(group=group)

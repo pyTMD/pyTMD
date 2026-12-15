@@ -36,6 +36,7 @@ import numpy as np
 import xarray as xr
 import pyTMD.astro
 import pyTMD.constituents
+import pyTMD.earth
 import pyTMD.math
 
 # get ellipsoidal parameters

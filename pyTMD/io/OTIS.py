@@ -107,6 +107,8 @@ import pathlib
 import warnings
 import functools
 import numpy as np
+import numpy.typing as npt
+from typing import Literal
 import xarray as xr
 import pyTMD.utilities
 from xarray.backends import BackendArray, BackendEntrypoint
@@ -260,16 +262,24 @@ def open_dataset(
     """
     # set default keyword arguments
     kwargs.setdefault("group", "z")
-    group = kwargs.get("group").lower()
+    group = kwargs["group"].lower()
     # open file(s) as xarray dataset
     if format == "OTIS":
         # OTIS (single or multi-file)
+        if grid_file is None:
+            raise ValueError("OTIS models require a grid file")
         ds = open_otis_dataset(model_file, grid_file=grid_file, **kwargs)
     elif format == "ATLAS":
         # ATLAS-compact
+        if grid_file is None:
+            raise ValueError("ATLAS-compact models require a grid file")
+        if isinstance(model_file, list):
+            raise ValueError("ATLAS-compact models require a single file")
         ds = open_atlas_dataset(model_file, grid_file=grid_file, **kwargs)
     elif format == "TMD3":
         # TMD3 netCDF4
+        if isinstance(model_file, list):
+            raise ValueError("TMD3 models require a single file")
         ds = open_tmd3_dataset(model_file, **kwargs)
     # add attributes
     ds.attrs["format"] = format
@@ -355,7 +365,7 @@ def open_mfdataset(
 def open_otis_dataset(
     model_file: str | list | pathlib.Path,
     grid_file: str | pathlib.Path,
-    group: str | None = "z",
+    group: str = "z",
     **kwargs,
 ):
     """
@@ -413,7 +423,7 @@ def open_otis_dataset(
 def open_atlas_dataset(
     model_file: str | pathlib.Path,
     grid_file: str | pathlib.Path,
-    group: str | None = "z",
+    group: str = "z",
     chunks: int | dict | str | None = None,
     combine: bool = True,
     eps: float = 1e-3,
@@ -464,27 +474,35 @@ def open_atlas_dataset(
     """
     # default coordinate reference system
     crs = kwargs.get("crs", 4326)
-    # options for combining global and local solutions
-    combine_options = dict(chunks=chunks, eps=eps, bounds=bounds)
     # options for opening files
-    options = dict(storage_options=kwargs.get("storage_options"))
+    storage_options = kwargs.get("storage_options")
     # open grid file
-    ds1, dt1 = open_atlas_grid(grid_file, **options)
+    ds1, dt1 = open_atlas_grid(grid_file, storage_options=storage_options)
     # open model file(s)
     if group == "z":
         # elevations are returned as (z, localz)
-        ds2, dt2 = open_atlas_elevation(model_file, **options)
+        ds2, dt2 = open_atlas_elevation(
+            model_file, storage_options=storage_options
+        )
     elif group in ("u", "U"):
         # transports are returned as (u, v, localu, localv)
-        ds2, _, dt2, _ = open_atlas_transport(model_file, **options)
+        ds2, _, dt2, _ = open_atlas_transport(
+            model_file, storage_options=storage_options
+        )
     elif group in ("v", "V"):
         # transports are returned as (u, v, localu, localv)
-        _, ds2, _, dt2 = open_atlas_transport(model_file, **options)
+        _, ds2, _, dt2 = open_atlas_transport(
+            model_file, storage_options=storage_options
+        )
     # combine local and global solutions
     if combine:
         # grid and model are on the same refined grid
-        ds1 = CompactDataset(ds1).combine_local(dt1, **combine_options)
-        ds2 = CompactDataset(ds2).combine_local(dt2, **combine_options)
+        ds1 = CompactDataset(ds1).combine_local(
+            dt1, chunks=chunks, eps=eps, bounds=bounds
+        )
+        ds2 = CompactDataset(ds2).combine_local(
+            dt2, chunks=chunks, eps=eps, bounds=bounds
+        )
         ds = xr.merge(
             [ds1, ds2], combine_attrs=combine_attrs, compat="override"
         )
@@ -505,7 +523,7 @@ def open_atlas_dataset(
 # PURPOSE: read TMD3 netCDF4 files
 def open_tmd3_dataset(
     input_file: str | pathlib.Path,
-    group: str | None = "z",
+    group: str = "z",
     chunks: int | dict | str | None = None,
     **kwargs,
 ):
@@ -1451,7 +1469,7 @@ def read_raw_binary(
     shape: tuple,
     use_mmap: bool = False,
     offset: int = 0,
-    order: str = "C",
+    order: Literal["C", "F"] = "C",
     **kwargs,
 ):
     """
@@ -1503,9 +1521,9 @@ def read_raw_binary(
 # PURPOSE: write a variable to a raw binary file with memory-mapping
 def write_raw_binary(
     path: str | pathlib.Path,
-    variable: np.ndarray,
+    variable: npt.ArrayLike,
     offset: int = 0,
-    order: str = "C",
+    order: Literal["C", "F"] = "C",
     **kwargs,
 ):
     """
@@ -1515,7 +1533,7 @@ def write_raw_binary(
     ----------
     path: str or pathlib.Path
         Path to input file
-    variable: numpy.ndarray
+    variable: numpy.ndarray, int or float
         Data variable to write
     offset: int, default 0
         Offset to apply on read
@@ -1899,7 +1917,7 @@ class OTISDataTree:
 def _intersects(
     local: np.ndarray | list | None,
     bounds: np.ndarray | list | None,
-    spacing: np.ndarray | list,
+    spacing: np.ndarray | list | tuple,
 ) -> bool:
     """
     Check if the bounds of a local solution intersect a bounding box
@@ -1914,7 +1932,7 @@ def _intersects(
         Bounding box of the global solution
 
         (``xmin``, ``xmax``, ``ymin``, ``ymax``)
-    spacing: np.ndarray, list
+    spacing: np.ndarray, list or tuple
         Grid spacing of the global solution
 
         (``dx``, ``dy``)
@@ -2059,7 +2077,7 @@ class CompactDataset:
         # get dataset spacing
         spacing = (self._dx, self._dy)
         # for each local model
-        for region, local in dtree.items():
+        for region, local in dtree.children.items():
             # if supplying bounds:
             # skip local models outside of the provided bounds
             # (always True if bounds is None)
@@ -2411,7 +2429,7 @@ class ATLASBackendEntrypoint(BackendEntrypoint):
             ds, dtree = solution
             # drop any requested variables and add to the datatree
             nodes[f"{prefix}global"] = ds.drop_vars(**drop)
-            for name, local in dtree.items():
+            for name, local in dtree.children.items():
                 local_ds = local.to_dataset().drop_vars(**drop)
                 nodes[f"{prefix}local/{name}"] = local_ds
         # return the datatree with the requested datasets

@@ -25,6 +25,7 @@ from xarray.core import indexing
 from xarray.core.utils import equivalent
 from xarray.backends import BackendArray
 from pyTMD.utilities import Path
+from collections.abc import Callable, Hashable, Sequence
 from typing import Any
 
 __all__ = [
@@ -95,8 +96,8 @@ def open_netcdf(
     filename: str | pathlib.Path,
     compressed: bool = False,
     chunks: int | dict | str | None = None,
-    **kwargs,
-):
+    **kwargs: Any,
+) -> xr.Dataset:
     """
     Open a (possibly compressed) netCDF4 file with xarray
 
@@ -142,7 +143,7 @@ def open_netcdf(
 def combine_attrs(
     attrs_list: list[dict],
     context: str | None,
-    **kwargs,
+    **kwargs: Any,
 ) -> dict:
     """
     Combine attributes from multiple datasets into a single dictionary
@@ -201,7 +202,7 @@ def combine_attrs(
     return result
 
 
-def equivalent_attrs(a: Any, b: Any) -> bool:
+def equivalent_attrs(a: object, b: object) -> bool:
     """
     Check if two attribute values are equivalent (ignoring case for strings)
 
@@ -209,9 +210,9 @@ def equivalent_attrs(a: Any, b: Any) -> bool:
 
     Parameters
     ----------
-    a: Any
+    a: object
         First attribute value
-    b: Any
+    b: object
         Second attribute value
     """
     # if both attributes are strings, compare them case-insensitively
@@ -225,7 +226,28 @@ def equivalent_attrs(a: Any, b: Any) -> bool:
         return False
 
 
-def meta_array(array):
+def align_arrays(*arrays: xr.DataArray) -> tuple[xr.DataArray, ...]:
+    """
+    Check that arrays share coordinates and give them all the
+    dimension order of the first array, without reading any values
+    """
+    ref = arrays[0]
+    # raises ValueError if indexes or dimension sizes differ
+    # (apply_ufunc's default join is also "exact", so both paths match)
+    aligned = xr.align(*arrays, join="exact", copy=False)
+    out = []
+    for a in aligned:
+        if set(a.dims) != set(ref.dims):
+            raise ValueError(
+                f"lazy_map inputs must have the same dimensions: "
+                f"{a.dims} != {ref.dims}"
+            )
+        # lazy transpose: only reorders the indexing key
+        out.append(a.transpose(*ref.dims))
+    return tuple(out)
+
+
+def meta_array(array: xr.DataArray | np.ndarray) -> np.ndarray:
     """
     Zero-size array with the dimensions and type of an array
 
@@ -242,7 +264,10 @@ def meta_array(array):
     return np.empty((0,) * array.ndim, dtype=array.dtype)
 
 
-def infer_dtype(func, *arrays):
+def infer_dtype(
+    func: Callable[..., np.ndarray],
+    *arrays: xr.DataArray | np.ndarray,
+) -> np.dtype:
     """
     Data type resulting from applying an elementwise function to arrays
     (as ``dask.array.core.apply_infer_dtype``)
@@ -258,7 +283,11 @@ def infer_dtype(func, *arrays):
         return func(*map(meta_array, arrays)).dtype
 
 
-def lazy_variable(dims, array, attrs=None):
+def lazy_variable(
+    dims: Hashable | Sequence[Hashable],
+    array: BackendArray,
+    attrs: dict | None = None,
+) -> xr.Variable:
     """
     Wrap a lazy array as an ``xarray.Variable``
 
@@ -271,8 +300,11 @@ def lazy_variable(dims, array, attrs=None):
     attrs: dict or None, default None
         Variable attributes
     """
-    data = indexing.LazilyIndexedArray(array)
-    data = indexing.MemoryCachedArray(indexing.CopyOnWriteArray(data))
+    lazy = indexing.LazilyIndexedArray(array)
+    # xarray annotates CopyOnWriteArray as taking duck arrays,
+    # but wraps lazily-indexed arrays this way internally
+    cow = indexing.CopyOnWriteArray(lazy)  # ty: ignore[invalid-argument-type]
+    data = indexing.MemoryCachedArray(cow)
     return xr.Variable(dims, data, attrs=attrs)
 
 
@@ -288,29 +320,31 @@ class LazyMapArray(BackendArray):
         Arrays with the same shape
     """
 
-    def __init__(self, func, *arrays: xr.DataArray):
+    def __init__(
+        self, func: Callable[..., np.ndarray], *arrays: xr.DataArray
+    ) -> None:
         self.func = func
         # only the variables are needed (no coordinates)
         self.variables = [a.variable for a in arrays]
         self.shape = self.variables[0].shape
         self.dtype = infer_dtype(func, *arrays)
 
-    def _getitem(self, key):
+    def _getitem(self, key: tuple) -> np.ndarray:
         # only read the requested values of each variable
         return self.func(*(v[key].values for v in self.variables))
 
-    def __getitem__(self, key):
+    def __getitem__(self, key: indexing.ExplicitIndexer) -> np.ndarray:
         return indexing.explicit_indexing_adapter(
             key, self.shape, indexing.IndexingSupport.BASIC, self._getitem
         )
 
 
 def lazy_map(
-    func,
+    func: Callable[..., np.ndarray],
     *arrays: xr.DataArray,
     keep_attrs: bool = False,
-    **kwargs,
-):
+    **kwargs: Any,
+) -> xr.DataArray:
     """
     Apply an elementwise function to ``DataArrays`` without loading
     lazily-indexed data
@@ -329,6 +363,7 @@ def lazy_map(
     func = functools.partial(func, **kwargs)
     da = arrays[0]
     if (da.chunks is None) and not da.variable._in_memory:
+        arrays = align_arrays(*arrays)
         array = LazyMapArray(func, *arrays)
         attrs = dict(da.attrs) if keep_attrs else None
         variable = lazy_variable(da.dims, array, attrs=attrs)
@@ -349,7 +384,7 @@ def _complex_amplitude(
     phase: np.ndarray,
     sign: int = -1,
     masked: bool = False,
-):
+) -> np.ndarray:
     """
     Convert polar coordinates (amplitude and phase) to complex amplitudes
 
@@ -382,7 +417,7 @@ def _combine_complex(
     real: np.ndarray,
     imag: np.ndarray,
     sign: int = -1,
-):
+) -> np.ndarray:
     """
     Combine real and imaginary components into a complex array
 
@@ -407,7 +442,7 @@ def _combine_complex(
 def _bathymetry_mask(
     bathymetry: np.ndarray,
     mask: np.ndarray,
-):
+) -> np.ndarray:
     """
     Wet points are where the mask is valid and bathymetry is positive
 
@@ -425,7 +460,7 @@ def _transport_to_current(
     transport: np.ndarray,
     bathymetry: np.ndarray,
     masked: bool = True,
-):
+) -> np.ndarray:
     """
     Divide transports by bathymetry to convert to currents
 

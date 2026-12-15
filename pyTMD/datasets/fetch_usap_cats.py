@@ -104,11 +104,11 @@ def build_opener(
 def fetch_usap_cats(
     model: str,
     token: str,
-    directory: str | pathlib.Path | None = _default_directory,
+    directory: str | pathlib.Path = _default_directory,
     timeout: int | None = None,
     chunk: int = 16384,
     progress: bool = False,
-    mode: oct = 0o775,
+    mode: int = 0o775,
 ):
     """
     Download Circum-Antarctic Tidal Simulations from the US Antarctic Program

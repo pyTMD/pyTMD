@@ -79,6 +79,7 @@ import pathlib
 import datetime
 import numpy as np
 import xarray as xr
+from typing import Any
 import pyTMD.version
 import pyTMD.constituents
 import pyTMD.utilities
@@ -253,7 +254,7 @@ def open_got_ascii(
     lat = np.linspace(ilat[0], ilat[1], nlat)
     lon = np.linspace(ilon[0], ilon[1], nlon)
     # data dictionary
-    var = dict(dims=("y", "x"), coords={}, data_vars={})
+    var: dict[str, Any] = dict(dims=("y", "x"), coords={}, data_vars={})
     var["coords"]["y"] = dict(data=lat.copy(), dims="y")
     var["coords"]["x"] = dict(data=lon.copy(), dims="x")
     # input amplitude and phase

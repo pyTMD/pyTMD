@@ -58,6 +58,7 @@ import tarfile
 import argparse
 import posixpath
 import pyTMD.utilities
+from typing import Literal
 
 # default data directory for tide models
 _default_directory = pyTMD.utilities.get_cache_path()
@@ -66,12 +67,12 @@ _default_directory = pyTMD.utilities.get_cache_path()
 # PURPOSE: Download Goddard Ocean Tide (GOT) models
 def fetch_gsfc_got(
     model: str,
-    directory: str | pathlib.Path | None = _default_directory,
+    directory: str | pathlib.Path = _default_directory,
     format: str = "netcdf",
     compressed: bool = False,
     timeout: int | None = None,
     progress: bool = False,
-    mode: oct = 0o775,
+    mode: int = 0o775,
 ):
     """
     Download Goddard Ocean Tide (GOT) models from NASA Goddard Space Flight
@@ -109,7 +110,7 @@ def fetch_gsfc_got(
     PATH["GOT5.6"] = ["2024-07", "GOT5.6.tar%201.gz"]
     PATH["RE14"] = ["2022-07", "re14_longperiodtides_rel.tar"]
     # tarfile mode for each tide model
-    TAR = {}
+    TAR: dict[str, Literal["r", "r:gz"]] = {}
     TAR["GOT4.8"] = "r:gz"
     TAR["GOT4.10"] = "r:gz"
     TAR["GOT5.5"] = "r:gz"
@@ -159,7 +160,9 @@ def fetch_gsfc_got(
         # create local file path
         local_file = directory.joinpath(*posixpath.split(output))
         # check if the local file exists
-        if local_file.exists() and _newer(m.mtime, local_file.stat().st_mtime):
+        if not local_file.exists():
+            pass
+        elif pyTMD.utilities.newer(m.mtime, local_file.stat().st_mtime):
             # check the modification time of the local file
             # if remote file is newer: overwrite the local file
             continue
@@ -168,27 +171,15 @@ def fetch_gsfc_got(
         # recursively create output directory if non-existent
         local_file.parent.mkdir(mode=mode, parents=True, exist_ok=True)
         # extract file to local directory
-        with tar.extractfile(m) as f_in, opener(local_file, "wb") as f_out:
+        # regular file members always have a file object
+        f_in = tar.extractfile(m)
+        assert f_in is not None
+        with f_in, opener(local_file, "wb") as f_out:
             shutil.copyfileobj(f_in, f_out)
         # get last modified date of remote file within tar file
         # keep remote modification time of file and local access time
         os.utime(local_file, (local_file.stat().st_atime, m.mtime))
         local_file.chmod(mode=mode)
-
-
-# PURPOSE: compare the modification time of two files
-def _newer(t1: int, t2: int) -> bool:
-    """
-    Compare the modification time of two files
-
-    Parameters
-    ----------
-    t1: int
-        Modification time of first file
-    t2: int
-        Modification time of second file
-    """
-    return pyTMD.utilities.even(t1) <= pyTMD.utilities.even(t2)
 
 
 # PURPOSE: create argument parser

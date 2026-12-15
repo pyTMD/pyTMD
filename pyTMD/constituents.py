@@ -104,6 +104,7 @@ import pathlib
 import warnings
 import numpy as np
 import pyTMD.astro
+import pyTMD.math
 from pyTMD.utilities import get_data_path
 
 __all__ = [
@@ -129,7 +130,7 @@ __all__ = [
 
 
 def arguments(
-    MJD: np.ndarray,
+    MJD: float | np.ndarray,
     constituents: list | np.ndarray,
     **kwargs,
 ):
@@ -139,7 +140,7 @@ def arguments(
 
     Parameters
     ----------
-    MJD: np.ndarray
+    MJD: float or np.ndarray
         Modified Julian day of input date
     constituents: list
         Tidal constituent IDs
@@ -210,7 +211,7 @@ def arguments(
 
 
 def minor_arguments(
-    MJD: np.ndarray,
+    MJD: float | np.ndarray,
     **kwargs,
 ):
     """
@@ -221,7 +222,7 @@ def minor_arguments(
 
     Parameters
     ----------
-    MJD: np.ndarray
+    MJD: float or np.ndarray
         Modified Julian day of input date
     deltat: float or np.ndarray, default 0.0
         Time correction for converting to Ephemeris Time (days)
@@ -1762,7 +1763,7 @@ def group_modulation(
 
 
 def frequency(
-    constituents: list | np.ndarray,
+    constituents: list | tuple | np.ndarray | str,
     **kwargs,
 ):
     """
@@ -1771,7 +1772,7 @@ def frequency(
 
     Parameters
     ----------
-    constituents: list
+    constituents: str, list, tuple or np.ndarray
         Tidal constituent IDs
     corrections: str, default 'OTIS'
         Use nodal corrections from OTIS, FES or GOT models
@@ -1997,13 +1998,13 @@ def _minor_table(**kwargs):
     return coef
 
 
-def _constituent_parameters(c: str | list, **kwargs):
+def _constituent_parameters(c: str | list | np.ndarray, **kwargs):
     """
     Loads parameters for a given tidal constituent :cite:p:`Egbert:2002ge`
 
     Parameters
     ----------
-    c: str or list
+    c: str, list or np.ndarray
         Tidal constituent ID(s)
     raise_error: bool, default False
         Raise ``ValueError`` if constituent is unsupported

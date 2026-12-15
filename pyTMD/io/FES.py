@@ -76,8 +76,10 @@ import pathlib
 import datetime
 import numpy as np
 import xarray as xr
+from typing import Any
 import pyTMD.constituents
 import pyTMD.utilities
+import pyTMD.version
 from .dataset import register_dataset_subaccessor
 from .utilities import (
     detect_format,
@@ -247,7 +249,7 @@ def open_fes_ascii(
     lat = np.linspace(latmin, latmax, nlat)
     lon = np.linspace(lonmin, lonmax, nlon)
     # data dictionary
-    var = dict(dims=("y", "x"), coords={}, data_vars={})
+    var: dict[str, Any] = dict(dims=("y", "x"), coords={}, data_vars={})
     var["coords"]["y"] = dict(data=lat.copy(), dims="y")
     var["coords"]["x"] = dict(data=lon.copy(), dims="x")
     # input amplitude and phase
@@ -434,7 +436,9 @@ def open_fes_native(
     ds["x"] = tmp["lon"][triangle]
     ds["y"] = tmp["lat"][triangle]
     # find amplitude variables in the dataset
-    variables = [v for v in tmp.data_vars if re.search(r"_amp(litude)?", v)]
+    # netCDF variable names are strings
+    names = [str(v) for v in tmp.data_vars]
+    variables = [v for v in names if re.search(r"_amp(litude)?", v)]
     # for each amplitude variable
     for amp_key in variables:
         # parse variable name for constituent id

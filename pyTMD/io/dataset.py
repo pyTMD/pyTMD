@@ -63,6 +63,7 @@ import warnings
 import functools
 import numpy as np
 import xarray as xr
+import xarray.core.extensions
 from pyTMD.math import greater_close, less_close
 from .utilities import combine_attrs, lazy_map
 
@@ -198,8 +199,8 @@ class DataTree:
 
     def interp(
         self,
-        x: np.ndarray,
-        y: np.ndarray,
+        x: xr.DataArray,
+        y: xr.DataArray,
         **kwargs,
     ):
         """
@@ -207,9 +208,9 @@ class DataTree:
 
         Parameters
         ----------
-        x: np.ndarray
+        x: xarray.DataArray
             Interpolation x-coordinates
-        y: np.ndarray
+        y: xarray.DataArray
             Interpolation y-coordinates
         """
         # create copy of datatree
@@ -446,8 +447,8 @@ class Dataset:
 
     def barycentric_interp(
         self,
-        x: np.ndarray,
-        y: np.ndarray,
+        x: xr.DataArray,
+        y: xr.DataArray,
         **kwargs,
     ):
         """
@@ -456,9 +457,9 @@ class Dataset:
 
         Parameters
         ----------
-        x: np.ndarray
+        x: xarray.DataArray
             Interpolation x-coordinates
-        y: np.ndarray
+        y: xarray.DataArray
             Interpolation y-coordinates
         order: int
             Polynomial order of the triangular elements
@@ -881,8 +882,8 @@ class Dataset:
 
     def grid_interp(
         self,
-        x: np.ndarray,
-        y: np.ndarray,
+        x: np.ndarray | xr.DataArray,
+        y: np.ndarray | xr.DataArray,
         method="linear",
         **kwargs,
     ):
@@ -891,9 +892,9 @@ class Dataset:
 
         Parameters
         ----------
-        x: np.ndarray
+        x: np.ndarray or xarray.DataArray
             Interpolation x-coordinates
-        y: np.ndarray
+        y: np.ndarray or xarray.DataArray
             Interpolation y-coordinates
         method: str, default 'linear'
             Interpolation method
@@ -976,8 +977,8 @@ class Dataset:
 
     def interp(
         self,
-        x: np.ndarray,
-        y: np.ndarray,
+        x: xr.DataArray,
+        y: xr.DataArray,
         **kwargs,
     ):
         """
@@ -985,9 +986,9 @@ class Dataset:
 
         Parameters
         ----------
-        x: np.ndarray
+        x: xarray.DataArray
             Interpolation x-coordinates
-        y: np.ndarray
+        y: xarray.DataArray
             Interpolation y-coordinates
         extrapolate: bool, default False
             Spatially extrapolate values beyond model domain
@@ -1869,7 +1870,7 @@ def _transform(
     i1: np.ndarray,
     i2: np.ndarray,
     source_crs: str | int | dict = 4326,
-    target_crs: str | int | dict = None,
+    target_crs: str | int | dict | None = None,
     **kwargs,
 ):
     """
@@ -1903,11 +1904,9 @@ def _transform(
     if kwargs["direction"] not in ("FORWARD", "INVERSE", "IDENT"):
         raise ValueError("Invalid transformation direction")
     # get the coordinate reference system and transform
-    source_crs = pyproj.CRS.from_user_input(source_crs)
-    target_crs = pyproj.CRS.from_user_input(target_crs)
-    transformer = pyproj.Transformer.from_crs(
-        source_crs, target_crs, always_xy=True
-    )
+    source = pyproj.CRS.from_user_input(source_crs)
+    target = pyproj.CRS.from_user_input(target_crs)
+    transformer = pyproj.Transformer.from_crs(source, target, always_xy=True)
     # convert coordinate reference system
     o1, o2 = transformer.transform(i1, i2, **kwargs)
     # return the transformed coordinates
@@ -1918,7 +1917,7 @@ def _coords(
     x: np.ndarray,
     y: np.ndarray,
     source_crs: str | int | dict = 4326,
-    target_crs: str | int | dict = None,
+    target_crs: str | int | dict | None = None,
     **kwargs,
 ):
     """
@@ -1974,7 +1973,7 @@ def _coords(
     elif isinstance(kwargs["type"], str):
         # use provided coordinate data type
         # and verify that it is lowercase
-        coord_type = kwargs.get("type").lower()
+        coord_type = kwargs["type"].lower()
     else:
         raise ValueError("Coordinate data type must be a string")
     # convert coordinates to a new coordinate reference system

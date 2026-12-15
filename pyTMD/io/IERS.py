@@ -55,6 +55,7 @@ import pathlib
 import warnings
 import numpy as np
 import xarray as xr
+from typing import Any
 import pyTMD.utilities
 from pyTMD.datasets import fetch_iers_opole
 
@@ -142,7 +143,7 @@ def open_dataset(
     lon = lon_start + np.arange(nlon) * dlon
     lat = lat_start + np.arange(nlat) * dlat
     # data dictionary
-    var = dict(dims=("y", "x"), coords={}, data_vars={})
+    var: dict[str, Any] = dict(dims=("y", "x"), coords={}, data_vars={})
     var["coords"]["y"] = dict(data=lat.copy(), dims="y")
     var["coords"]["x"] = dict(data=lon.copy(), dims="x")
     # allocate for output grid maps

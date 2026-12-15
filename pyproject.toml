@@ -86,7 +86,6 @@ jlab = [
 aws = ["dask", "obstore", "pandas", "pyarrow", "s3fs", "zarr>=3"]
 dev = [
     "dask",
-    "flake8",
     "gh",
     "jplephem",
     "oct2py",
@@ -94,6 +93,7 @@ dev = [
     "pytest-cov",
     "pytest-xdist",
 ]
+lint = ["flake8", "lxml-stubs", "ruff", "ty"]
 
 [project.scripts]
 "fetch_arcticdata.py" = "pyTMD.datasets.fetch_arcticdata:main"
@@ -168,6 +168,10 @@ select = [
     "RUF",
 ]
 
+[tool.ruff.lint.flake8-bugbear]
+# immutable numpy calls allowed in argument defaults
+extend-immutable-calls = ["numpy.finfo"]
+
 [tool.ruff.lint.pydocstyle]
 convention = "numpy"
 
@@ -189,8 +193,9 @@ pyTMD = { path = ".", editable = true }
 default = { solve-group = "default" }
 jlab = { features = ["jlab"], solve-group = "default" }
 aws = { features = ["aws"], solve-group = "default" }
-dev = { features = ["dev"], solve-group = "default" }
-doc = { features = ["jlab", "dev", "doc"], solve-group = "default" }
+dev = { features = ["dev", "lint"], solve-group = "default" }
+doc = { features = ["jlab", "dev", "doc", "lint"], solve-group = "default" }
+lint = { features = ["lint"], solve-group = "default" }
 
 [tool.pixi.feature.jlab.tasks.start]
 cmd = "jupyter lab"
@@ -256,14 +261,23 @@ cmd = "pytest -n=0 --cov=pyTMD --junitxml=pytest.xml --cov-report=xml test"
 default-environment = "dev"
 description = "Run the pytest suite and create coverage reports"
 
-[tool.pixi.feature.dev.tasks.lint]
+[tool.pixi.feature.lint.tasks.lint]
 args = [
     { "arg" = "flags", "default" = "--select=E9,F63,F7,F82 --show-source" },
     { "arg" = "test", "default" = "." },
 ]
 cmd = "flake8 {{ test }} --count {{ flags }} --statistics --extend-exclude 'build/,run/,*.ipynb_checkpoints/,.pixi/'"
-default-environment = "dev"
+default-environment = "lint"
 description = "Run flake8 to check for compilation errors"
+
+[tool.pixi.feature.lint.tasks.typing]
+args = [
+    { "arg" = "flags", "default" = "" },
+    { "arg" = "test", "default" = "pyTMD" },
+]
+cmd = "ty check {{ test }} {{ flags }}"
+default-environment = "lint"
+description = "Run ty to check for typing errors"
 
 [tool.pixi.dependencies]
 h5netcdf = "*"
@@ -299,13 +313,18 @@ zarr = ">=3"
 
 [tool.pixi.feature.dev.dependencies]
 dask = "*"
-flake8 = "*"
 gh = "*"
 jplephem = "*"
 oct2py = "*"
 pytest = "*"
 pytest-cov = "*"
 pytest-xdist = "*"
+
+[tool.pixi.feature.lint.dependencies]
+flake8 = "*"
+lxml-stubs = "*"
+ruff = "*"
+ty = "*"
 
 [tool.pixi.feature.doc.dependencies]
 docutils = ">=0.17"

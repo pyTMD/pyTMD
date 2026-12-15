@@ -13,14 +13,15 @@ from .fetch_test_data import fetch_test_data, _figshare, _zenodo
 from .fetch_usap_cats import fetch_usap_cats
 from .reduce_otis import reduce_otis
 
+
 # create fetch class to group fetching functions
-fetch = type("fetch", (), {})
-fetch.arcticdata = fetch_arcticdata
-fetch.aviso_fes = fetch_aviso_fes
-fetch.box_tpxo = fetch_box_tpxo
-fetch.database = fetch_database
-fetch.gsfc_got = fetch_gsfc_got
-fetch.iers_opole = fetch_iers_opole
-fetch.jpl_ssd = fetch_jpl_ssd
-fetch.test_data = fetch_test_data
-fetch.usap_cats = fetch_usap_cats
+class fetch:
+    arcticdata = staticmethod(fetch_arcticdata)
+    aviso_fes = staticmethod(fetch_aviso_fes)
+    box_tpxo = staticmethod(fetch_box_tpxo)
+    database = staticmethod(fetch_database)
+    gsfc_got = staticmethod(fetch_gsfc_got)
+    iers_opole = staticmethod(fetch_iers_opole)
+    jpl_ssd = staticmethod(fetch_jpl_ssd)
+    test_data = staticmethod(fetch_test_data)
+    usap_cats = staticmethod(fetch_usap_cats)

@@ -68,10 +68,10 @@ _default_directory = pyTMD.utilities.get_cache_path()
 # PURPOSE: Download Arctic Ocean Tide Models from the NSF ArcticData archive
 def fetch_arcticdata(
     model: str,
-    directory: str | pathlib.Path | None = _default_directory,
+    directory: str | pathlib.Path = _default_directory,
     timeout: int | None = None,
     progress: bool = False,
-    mode: oct = 0o775,
+    mode: int = 0o775,
 ):
     """
     Download Arctic Ocean Tide Models from the NSF ArcticData archive

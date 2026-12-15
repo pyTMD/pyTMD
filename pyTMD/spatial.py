@@ -90,6 +90,8 @@ from __future__ import annotations
 import warnings
 import numpy as np
 
+from pyTMD.utilities import FloatLike, DataLike
+
 # get ellipsoid parameters
 from pyTMD.earth import _wgs84
 
@@ -422,11 +424,11 @@ def from_dms(
 
 
 def to_cartesian(
-    lon: np.ndarray,
-    lat: np.ndarray,
-    h: float | np.ndarray = 0.0,
-    a_axis: float = _wgs84.a_axis,
-    flat: float = _wgs84.flat,
+    lon: DataLike,
+    lat: DataLike,
+    h: DataLike = 0.0,
+    a_axis: FloatLike = _wgs84.a_axis,
+    flat: FloatLike = _wgs84.flat,
 ):
     """
     Converts geodetic coordinates to Cartesian coordinates
@@ -542,7 +544,7 @@ def to_geodetic(
     a_axis: float = _wgs84.a_axis,
     flat: float = _wgs84.flat,
     method: str = "bowring",
-    eps: float = np.finfo(np.float64).eps,
+    eps: FloatLike = np.finfo(np.float64).eps,
     iterations: int = 10,
 ):
     """
@@ -613,7 +615,7 @@ def _moritz_iterative(
     z: np.ndarray,
     a_axis: float = _wgs84.a_axis,
     flat: float = _wgs84.flat,
-    eps: float = np.finfo(np.float64).eps,
+    eps: FloatLike = np.finfo(np.float64).eps,
     iterations: int = 10,
 ):
     """
@@ -674,7 +676,7 @@ def _bowring_iterative(
     z: np.ndarray,
     a_axis: float = _wgs84.a_axis,
     flat: float = _wgs84.flat,
-    eps: float = np.finfo(np.float64).eps,
+    eps: FloatLike = np.finfo(np.float64).eps,
     iterations: int = 10,
 ):
     """
