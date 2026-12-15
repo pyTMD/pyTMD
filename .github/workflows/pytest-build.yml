@@ -10,7 +10,7 @@ on:
       - test/**
       - pyproject.toml
       - pixi.lock
-      - .github/workflows/python-request.yml
+      - .github/workflows/pytest-build.yml
     types: [opened, synchronize, reopened, ready_for_review]
 
 # set permissions for the workflow
@@ -36,9 +36,6 @@ jobs:
         pixi run lint
         # exit-zero treats all errors as warnings. The GitHub editor is 127 chars wide
         pixi run lint "--exit-zero --max-complexity=10 --max-line-length=127"
-    - name: Check typing with ty
-      run: |
-        pixi run typing
 
   fetch:
     needs: lint

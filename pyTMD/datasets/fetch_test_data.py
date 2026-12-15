@@ -97,11 +97,13 @@ def fetch_test_data(
                 _zenodo(directory=directory, **kwargs)
         except Exception as exc:
             # output error message and continue to next provider
-            logger.debug(f"Error fetching data from {p}: {exc}")
+            logger.warning(f"Error fetching data from {p}: {exc}")
             continue
         else:
-            # break loop if successful
-            break
+            # return from loop if successful
+            return
+    # raise an error if not successful for any provider
+    raise RuntimeError("Unable to fetch test data")
 
 
 # PURPOSE: download data files from figshare
