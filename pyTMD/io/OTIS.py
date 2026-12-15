@@ -277,7 +277,12 @@ def open_dataset(
     if kwargs["group"] in ("u", "v"):
         # convert transports to currents and update attributes
         for c in ds.tmd.constituents:
-            ds[c] = lazy_map(_transport_to_current, ds[c], ds["bathymetry"])
+            ds[c] = lazy_map(
+                _transport_to_current,
+                ds[c],
+                ds["bathymetry"],
+                keep_attrs=True,
+            )
             ds[c].attrs.update(_attributes[group]["current"])
     # return xarray dataset
     return ds
@@ -555,11 +560,12 @@ def open_tmd3_dataset(
     # read water column thickness, mask and flexure
     ds["mask"] = tmp["mask"]
     # convert bathymetry to float and rename to match
-    ds["bathymetry"] = lazy_map(np.asarray, tmp.wct, dtype="f")
+    ds["bathymetry"] = lazy_map(np.asarray, tmp.wct, dtype="f", keep_attrs=True)
     # convert flexure from percent to scale factor
     if hasattr(tmp, "flexure"):
         scale = functools.partial(np.multiply, 1.0 / 100.0, dtype="f")
-        ds["flexure"] = lazy_map(scale, tmp.flexure)
+        ds["flexure"] = lazy_map(scale, tmp.flexure, keep_attrs=True)
+        ds["flexure"].attrs["standard_name"] = "ice_flexure_fraction"
     # add attributes
     for con in ds.data_vars:
         ds[con].attrs["units"] = units

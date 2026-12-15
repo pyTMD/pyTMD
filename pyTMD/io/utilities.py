@@ -305,7 +305,12 @@ class LazyMapArray(BackendArray):
         )
 
 
-def lazy_map(func, *arrays: xr.DataArray, **kwargs):
+def lazy_map(
+    func,
+    *arrays: xr.DataArray,
+    keep_attrs: bool = False,
+    **kwargs,
+):
     """
     Apply an elementwise function to ``DataArrays`` without loading
     lazily-indexed data
@@ -316,6 +321,8 @@ def lazy_map(func, *arrays: xr.DataArray, **kwargs):
         Elementwise function of the arrays
     arrays: xarray.DataArray
         Arrays with the same dimensions and coordinates
+    keep_attrs: bool, default False
+        Keep the attributes of the first array
     kwargs: dict
         Keyword arguments for ``func``
     """
@@ -323,12 +330,17 @@ def lazy_map(func, *arrays: xr.DataArray, **kwargs):
     da = arrays[0]
     if (da.chunks is None) and not da.variable._in_memory:
         array = LazyMapArray(func, *arrays)
-        variable = lazy_variable(da.dims, array)
+        attrs = dict(da.attrs) if keep_attrs else None
+        variable = lazy_variable(da.dims, array, attrs=attrs)
         return xr.DataArray(variable, coords=da.coords, name=da.name)
     # dask or in-memory arrays
     dtype = infer_dtype(func, *arrays)
     return xr.apply_ufunc(
-        func, *arrays, dask="parallelized", output_dtypes=[dtype]
+        func,
+        *arrays,
+        dask="parallelized",
+        output_dtypes=[dtype],
+        keep_attrs=keep_attrs,
     )
 
 

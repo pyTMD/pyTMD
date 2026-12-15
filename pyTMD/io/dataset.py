@@ -1439,8 +1439,7 @@ class DataArray:
             # apply the conversion factor to the DataArray
             # while keeping lazily-loaded data lazy
             scale = functools.partial(np.multiply, conversion.magnitude)
-            da = lazy_map(scale, self._da)
-            da.attrs = dict(self._da.attrs)
+            da = lazy_map(scale, self._da, keep_attrs=True)
         # update units attribute of the DataArray
         da.attrs["units"] = str(conversion.units)
         return da
@@ -1463,8 +1462,7 @@ class DataArray:
             # apply the conversion factor to the DataArray
             # while keeping lazily-loaded data lazy
             scale = functools.partial(np.multiply, conversion.magnitude)
-            da = lazy_map(scale, self._da)
-            da.attrs = dict(self._da.attrs)
+            da = lazy_map(scale, self._da, keep_attrs=True)
         # update units attribute of the DataArray
         da.attrs["units"] = str(conversion.units)
         return da

@@ -122,7 +122,12 @@ def open_dataset(
     if kwargs["group"] in ("u", "v"):
         # convert transports to currents and update attributes
         for c in ds2.tmd.constituents:
-            ds2[c] = lazy_map(np.divide, ds2[c], ds1["bathymetry"])
+            ds2[c] = lazy_map(
+                np.divide,
+                ds2[c],
+                ds1["bathymetry"],
+                keep_attrs=True,
+            )
             units = str(ds2[c].tmd.units / ds1["bathymetry"].tmd.units)
             ds2[c].attrs["units"] = units
     # merge datasets
@@ -285,8 +290,8 @@ def open_atlas_dataset(
     # constituent name
     con = tmp["con"].values.astype("|S").tobytes().decode("utf-8").strip()
     # mapping for real and imaginary components
-    mapping_real = dict(z="hRe", u="URe", v="VRe")
-    mapping_imag = dict(z="hIm", u="UIm", v="VIm")
+    mapping_real = dict(z="hRe", u="uRe", v="vRe")
+    mapping_imag = dict(z="hIm", u="uIm", v="vIm")
     # mapping for coordinate variables
     mapping_coords = dict(
         z=("lon_z", "lat_z"),
@@ -300,7 +305,12 @@ def open_atlas_dataset(
     units = tmp[real_key].attrs.get("units")
     # combine real and imaginary components
     # lazily-indexed data are only read and converted when accessed
-    darr = lazy_map(_combine_complex, tmp[real_key], tmp[imag_key], sign=1)
+    darr = lazy_map(
+        _combine_complex,
+        tmp[real_key].T,
+        tmp[imag_key].T,
+        sign=1,
+    )
     ds = darr.to_dataset(name=con)
     ds.coords["x"] = tmp[lon_key]
     ds.coords["y"] = tmp[lat_key]
