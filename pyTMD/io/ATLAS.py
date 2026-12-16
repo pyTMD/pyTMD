@@ -12,6 +12,7 @@ PYTHON DEPENDENCIES:
 UPDATE HISTORY:
     Updated 12/2026: combine real and imaginary components with _combine_complex
         try to keep netCDF4 file reads as lazily loaded for non-dask cases
+        use relocated subaccessor registration functions from io.utilities
     Updated 04/2026: added lineage attributes to save model filename(s)
     Updated 02/2026: make dataset and datatree accessors for ATLAS
         be subaccessors from dataset module
@@ -68,12 +69,13 @@ import numpy as np
 import xarray as xr
 import pyTMD.version
 import pyTMD.utilities
-from .dataset import register_dataset_subaccessor, register_datatree_subaccessor
 from .utilities import (
     detect_compression,
     open_netcdf,
     combine_attrs,
     lazy_map,
+    register_dataset_subaccessor,
+    register_datatree_subaccessor,
     _combine_complex,
 )
 
@@ -360,6 +362,9 @@ class ATLASDataset:
         """
         # tilde-expand output file
         path = pyTMD.utilities.Path(path).resolve()
+        # verify output directory exists
+        if isinstance(path, pathlib.Path):
+            path.parent.mkdir(parents=True, exist_ok=True)
         # set variable names for group
         group = self._ds.attrs["group"].lower()
         depth_key = f"h{group}"
@@ -423,6 +428,9 @@ class ATLASDataset:
         """
         # tilde-expand output directory
         path = pyTMD.utilities.Path(path).resolve()
+        # verify output directory exists
+        if isinstance(path, pathlib.Path):
+            path.parent.mkdir(parents=True, exist_ok=True)
         # set variable names
         group = self._ds.attrs["group"].lower()
         type_key = dict(z="h", u="U", v="V")[group]
@@ -523,6 +531,9 @@ class ATLASDataTree:
         grid_file = pyTMD.utilities.Path(grid_file).resolve()
         # set default output directory
         directory = grid_file.parent if directory is None else directory
+        # verify output directory exists
+        if isinstance(directory, pathlib.Path):
+            directory.mkdir(parents=True, exist_ok=True)
         # for each model group
         for group in ("z", "u", "v"):
             # get xarray dataset for group

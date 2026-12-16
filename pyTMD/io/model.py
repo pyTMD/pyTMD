@@ -913,7 +913,7 @@ class model:
         # add attributes
         ds.attrs["source"] = self.name
         # add coordinate reference system to Dataset
-        ds.attrs["crs"] = self.crs.to_dict()
+        ds.attrs["crs"] = self.crs.to_wkt()
         # check if units attribute can be parsed and is a known type
         # if units cannot be parsed: use value defined in the model database
         for c in ds.tmd.constituents:

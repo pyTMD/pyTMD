@@ -2466,14 +2466,14 @@
         },
         "reference": "http://volkov.oce.orst.edu/tides/global.html",
         "u": {
-            "grid_file": "TPXO9.1/grid_tpxo9",
-            "model_file": "TPXO9.1/u_tpxo9.v1",
+            "grid_file": "TPXO9.1/DATA/grid_tpxo9",
+            "model_file": "TPXO9.1/DATA/u_tpxo9.v1",
             "units": "m^2/s",
             "variable": "zonal_tidal_current"
         },
         "v": {
-            "grid_file": "TPXO9.1/grid_tpxo9",
-            "model_file": "TPXO9.1/u_tpxo9.v1",
+            "grid_file": "TPXO9.1/DATA/grid_tpxo9",
+            "model_file": "TPXO9.1/DATA/u_tpxo9.v1",
             "units": "m^2/s",
             "variable": "meridional_tidal_current"
         },

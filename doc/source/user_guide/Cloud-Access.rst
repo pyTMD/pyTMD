@@ -52,3 +52,13 @@ The ``s3fs`` package is an alternative method that uses a ``fsspec`` based store
 
 .. include:: ./setup-s3fs.py
     :literal:
+
+Virtualize a model for cloud access
+===================================
+
+Model files can be indexed with `VirtualiZarr <https://virtualizarr.readthedocs.io>`_ into a reference store (e.g. using ``icechunk``) that points at byte ranges within the original files.
+Using virtualization allows the original model files to be stored in the cloud alongside the additional small reference store.
+The virtualized models can then be opened with ``xarray`` or ``zarr`` without reading the file headers.
+
+- netCDF4 models can be indexed directly with the ``virtualizarr`` HDF5 parser
+- ``OTIS`` binary models can be indexed from their record offsets as calculated in :py:mod:`pyTMD.io.OTIS`

@@ -20,6 +20,10 @@ PYTHON DEPENDENCIES:
 
 UPDATE HISTORY:
     Updated 12/2026: new lazy loaders for binary OTIS and ATLAS formats
+        fixed overwriting of output multi-file elevations and transports
+        use relocated subaccessor registration functions from io.utilities
+        update _otis_coords to accept a node argument for staggered grids
+        change crs attribute to be a WKT string instead of a dictionary
     Updated 11/2026: fix reading and merging ATLAS-compact transport files
     Updated 04/2026: compact subaccessor should be to dataset
         added lineage attributes to save model filename(s)
@@ -113,12 +117,13 @@ import xarray as xr
 import pyTMD.utilities
 from xarray.backends import BackendArray, BackendEntrypoint
 from xarray.core import indexing
-from .dataset import register_dataset_subaccessor, register_datatree_subaccessor
 from .utilities import (
     combine_attrs,
     open_netcdf,
     lazy_map,
     lazy_variable,
+    register_dataset_subaccessor,
+    register_datatree_subaccessor,
     _bathymetry_mask,
     _combine_complex,
     _transport_to_current,
@@ -398,7 +403,7 @@ def open_otis_dataset(
     # open grid file
     ds1 = open_otis_grid(grid_file, **kwargs)
     # add attributes
-    ds1.attrs["crs"] = pyproj.CRS.from_user_input(crs).to_dict()
+    ds1.attrs["crs"] = pyproj.CRS.from_user_input(crs).to_wkt()
     # open model file(s)
     if isinstance(model_file, list):
         # multi-file datasets
@@ -514,7 +519,7 @@ def open_atlas_dataset(
         if chunks is not None:
             ds = ds.chunk(chunks)
     # add attributes
-    ds.attrs["crs"] = pyproj.CRS.from_user_input(crs).to_dict()
+    ds.attrs["crs"] = pyproj.CRS.from_user_input(crs).to_wkt()
     ds.attrs["group"] = group.upper() if group in ("u", "v") else group
     # return xarray dataset
     return ds
@@ -587,7 +592,7 @@ def open_tmd3_dataset(
     # add attributes
     for con in ds.data_vars:
         ds[con].attrs["units"] = units
-    ds.attrs["crs"] = pyproj.CRS.from_user_input(spatial_proj4).to_dict()
+    ds.attrs["crs"] = pyproj.CRS.from_user_input(spatial_proj4).to_wkt()
     ds.attrs["group"] = group.upper() if group in ("u", "v") else group
     ds.attrs["lineage"] = pathlib.Path(input_file).name
     # return xarray dataset
@@ -1139,12 +1144,54 @@ def _ri_variable():
 
 
 # PURPOSE: OTIS headers and lazy global datasets
-def _otis_coords(nx: int, ny: int, xlim: np.ndarray, ylim: np.ndarray):
-    """Cell-centered coordinates and spacing of an OTIS grid"""
+def _otis_coords(
+    nx: int,
+    ny: int,
+    xlim: np.ndarray,
+    ylim: np.ndarray,
+    node: str = "z",
+):
+    """
+    Coordinates and spacing of an OTIS grid
+
+    Parameters
+    ----------
+    nx: int
+        Number of grid points in the x-direction
+    ny: int
+        Number of grid points in the y-direction
+    xlim: np.ndarray
+        Limits of the x-coordinate (x_min, x_max)
+    ylim: np.ndarray
+        Limits of the y-coordinate (y_min, y_max)
+    node: str, default 'z'
+        Grid node of the coordinates (``'z'``, ``'u'``, or ``'v'``)
+
+    Returns
+    -------
+    x: np.ndarray
+        x-coordinates of the grid points
+    y: np.ndarray
+        y-coordinates of the grid points
+    dx: float
+        Spacing in the x-direction
+    dy: float
+        Spacing in the y-direction
+    """
     dx = (xlim[1] - xlim[0]) / nx
     dy = (ylim[1] - ylim[0]) / ny
-    x = np.linspace(xlim[0] + dx / 2.0, xlim[1] - dx / 2.0, nx)
-    y = np.linspace(ylim[0] + dy / 2.0, ylim[1] - dy / 2.0, ny)
+    # calculate coordinates based on the grid node type
+    # x-coordinates for edges and centers of grid cells
+    if node.lower() == "u":
+        x = np.linspace(xlim[0], xlim[1] - dx, nx)
+    else:
+        x = np.linspace(xlim[0] + dx / 2.0, xlim[1] - dx / 2.0, nx)
+    # y-coordinates for edges and centers of grid cells
+    if node.lower() == "v":
+        y = np.linspace(ylim[0], ylim[1] - dy, ny)
+    else:
+        y = np.linspace(ylim[0] + dy / 2.0, ylim[1] - dy / 2.0, ny)
+    # return coordinates and spacing
     return x, y, dx, dy
 
 
@@ -1271,12 +1318,14 @@ def _otis_elevation(reader: RangeReader, auto_complex: bool = True):
 def _otis_transport(reader: RangeReader, auto_complex: bool = True):
     """Read an OTIS transport header and create lazy datasets"""
     h = _otis_header(reader, nvar=2)
-    x, y, dx, dy = _otis_coords(h["nx"], h["ny"], h["xlim"], h["ylim"])
+    # Arakawa-C grid coordinates for transports
+    xu, y, _, _ = _otis_coords(h["nx"], h["ny"], h["xlim"], h["ylim"], node="u")
+    x, yv, _, _ = _otis_coords(h["nx"], h["ny"], h["xlim"], h["ylim"], node="v")
     # zonal transports are on u-grid and meridional on v-grid
     U = _complex_variables(reader, h, 2, 0, auto_complex)
     V = _complex_variables(reader, h, 2, 1, auto_complex)
-    dsu = xr.Dataset(data_vars=U, coords=dict(x=x - dx / 2.0, y=y))
-    dsv = xr.Dataset(data_vars=V, coords=dict(x=x, y=y - dy / 2.0))
+    dsu = xr.Dataset(data_vars=U, coords=dict(x=xu, y=y))
+    dsv = xr.Dataset(data_vars=V, coords=dict(x=x, y=yv))
     # add attributes
     for ds, group in [(dsu, "u"), (dsv, "v")]:
         ds.attrs["bounds"] = np.array([*h["xlim"], *h["ylim"]], dtype=">f4")
@@ -1626,7 +1675,7 @@ class OTISDataset:
                 [self._ds, ds], combine_attrs=combine_attrs, compat="override"
             )
         # set coordinate reference system
-        ds.attrs["crs"] = self.crs.to_dict()
+        ds.attrs["crs"] = self.crs.to_wkt()
         # return the updated datasets
         return ds
 
@@ -1700,6 +1749,10 @@ class OTISDataTree:
         """
         # tilde-expand output file
         path = pyTMD.utilities.Path(path).resolve()
+        # verify output directory exists
+        if isinstance(path, pathlib.Path):
+            path.parent.mkdir(parents=True, exist_ok=True)
+        # verify output file exists
         path.touch()
         # offset in output file
         offset = 0
@@ -1771,6 +1824,10 @@ class OTISDataTree:
         """
         # tilde-expand output file
         path = pyTMD.utilities.Path(path).resolve()
+        # verify output directory exists
+        if isinstance(path, pathlib.Path):
+            path.parent.mkdir(parents=True, exist_ok=True)
+        # verify output file exists
         path.touch()
         # offset in output file
         offset = 0
@@ -1825,6 +1882,10 @@ class OTISDataTree:
         """
         # tilde-expand output file
         path = pyTMD.utilities.Path(path).resolve()
+        # verify output directory exists
+        if isinstance(path, pathlib.Path):
+            path.parent.mkdir(parents=True, exist_ok=True)
+        # verify output file exists
         path.touch()
         # offset in output file
         offset = 0
@@ -1886,11 +1947,14 @@ class OTISDataTree:
         """
         # tilde-expand output directory
         directory = pyTMD.utilities.Path(directory).resolve()
+        # verify output directory exists
+        if isinstance(directory, pathlib.Path):
+            directory.mkdir(parents=True, exist_ok=True)
         # get z data
         ds = self._dtree["z"].to_dataset()
         # write each constituent to file
         for c in ds.tmd.constituents:
-            path = directory.joinpath(c)
+            path = directory.joinpath(f"h_{c}")
             self.to_elevation(path, z=ds[[c]])
 
     # PURPOSE: output elevation file in OTIS format
@@ -1905,12 +1969,15 @@ class OTISDataTree:
         """
         # tilde-expand output directory
         directory = pyTMD.utilities.Path(directory).resolve()
+        # verify output directory exists
+        if isinstance(directory, pathlib.Path):
+            directory.mkdir(parents=True, exist_ok=True)
         # get u and v data
         dsu = self._dtree["u"].to_dataset()
         dsv = self._dtree["v"].to_dataset()
         # write each constituent to file
         for c in dsu.tmd.constituents:
-            path = directory.joinpath(c)
+            path = directory.joinpath(f"u_{c}")
             self.to_transport(path, u=dsu[[c]], v=dsv[[c]])
 
 

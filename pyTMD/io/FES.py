@@ -17,6 +17,7 @@ PYTHON DEPENDENCIES:
 UPDATE HISTORY:
     Updated 12/2026: convert from amplitude and phase with _complex_amplitude
         try to keep netCDF4 file reads as lazily loaded for non-dask cases
+        use relocated subaccessor registration functions from io.utilities
     Updated 08/2026: regional windows via chunked open + Dataset.tmd.crop
         (isel_bounds lives in io.dataset; no open-time bounds kwarg)
     Updated 04/2026: added lineage attributes to save model filename(s)
@@ -80,13 +81,13 @@ from typing import Any
 import pyTMD.constituents
 import pyTMD.utilities
 import pyTMD.version
-from .dataset import register_dataset_subaccessor
 from .utilities import (
     detect_format,
     detect_compression,
     open_netcdf,
     combine_attrs,
     lazy_map,
+    register_dataset_subaccessor,
     _complex_amplitude,
 )
 
@@ -506,6 +507,9 @@ class FESDataset:
         """
         # tilde-expand output path
         path = pyTMD.utilities.Path(path).resolve()
+        # verify output directory exists
+        if isinstance(path, pathlib.Path):
+            path.parent.mkdir(parents=True, exist_ok=True)
         # set variable names and units for group
         if self._ds.attrs["group"] == "z":
             amp_key = "amplitude"

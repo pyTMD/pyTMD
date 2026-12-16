@@ -24,6 +24,7 @@ UPDATE HISTORY:
         updated pad function to try to keep lazily loaded datasets lazy
         using functions for helping to keep datasets lazily loaded
         moved some functions to new utilities module within io
+        moved subaccessor registration functions to io utilities module
     Updated 10/2026: added function to convert coordinates to geographic
         added grid cell area calculators for geographic and projected models
     Updated 08/2026: add isel_bounds; gridded crop uses index hyperslabs
@@ -63,9 +64,14 @@ import warnings
 import functools
 import numpy as np
 import xarray as xr
-import xarray.core.extensions
 from pyTMD.math import greater_close, less_close
-from .utilities import combine_attrs, lazy_map
+from .utilities import (
+    combine_attrs,
+    lazy_map,
+    register_datatree_subaccessor,
+    register_dataset_subaccessor,
+    register_dataarray_subaccessor,
+)
 
 # suppress warnings
 warnings.filterwarnings("ignore", category=UserWarning)
@@ -1831,39 +1837,6 @@ def isel_bounds(
             y_name: slice(int(yind[0]), int(yind[-1]) + 1),
         }
     )
-
-
-def register_datatree_subaccessor(name):
-    """Register a custom subaccessor on ``DataTree`` objects
-
-    Parameters
-    ----------
-    name: str
-        Name of the subaccessor
-    """
-    return xr.core.extensions._register_accessor(name, DataTree)
-
-
-def register_dataset_subaccessor(name):
-    """Register a custom subaccessor on ``Dataset`` objects
-
-    Parameters
-    ----------
-    name: str
-        Name of the subaccessor
-    """
-    return xr.core.extensions._register_accessor(name, Dataset)
-
-
-def register_dataarray_subaccessor(name):
-    """Register a custom subaccessor on ``DataArray`` objects
-
-    Parameters
-    ----------
-    name: str
-        Name of the subaccessor
-    """
-    return xr.core.extensions._register_accessor(name, DataArray)
 
 
 def _transform(

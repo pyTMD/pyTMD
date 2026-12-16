@@ -36,6 +36,7 @@ octave-workspace
 __pycache__
 build/
 _build/
+*.icechunk
 jupyter_execute/
 dist/
 develop-eggs/
