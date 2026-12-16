@@ -780,14 +780,13 @@ def _zhu_closed_form(
     # allocate for output latitude and height
     lat = np.zeros_like(lon)
     h = np.zeros_like(lon)
-    if np.any(w == 0):
-        # special case where w == 0 (exact polar solution)
-        (ind,) = np.nonzero(w == 0)
-        h[ind] = np.sign(z[ind]) * z[ind] - b_axis
-        lat[ind] = 90.0 * np.sign(z[ind])
-    else:
-        # all other cases
-        (ind,) = np.nonzero(w != 0)
+    # special case where w == 0 (exact polar solution)
+    (ind,) = np.nonzero(w == 0)
+    h[ind] = np.sign(z[ind]) * z[ind] - b_axis
+    lat[ind] = 90.0 * np.sign(z[ind])
+    # all other cases
+    (ind,) = np.nonzero(w != 0)
+    if ind.size > 0:
         l = e12 / 2.0
         m = (w[ind] / a_axis) ** 2.0
         n = ((1.0 - e12) * z[ind] / b_axis) ** 2.0
@@ -799,12 +798,12 @@ def _zhu_closed_form(
         t = np.sqrt(np.sqrt(B**2 - k) - (B + i) / 2.0) - np.sign(
             m - n
         ) * np.sqrt((B - i) / 2.0)
-        wi = w / (t + l)
+        wi = w[ind] / (t + l)
         zi = (1.0 - e12) * z[ind] / (t - l)
         # calculate latitude and height
         lat[ind] = np.degrees(np.arctan2(zi, ((1.0 - e12) * wi)))
         h[ind] = np.sign(t - 1.0 + l) * np.sqrt(
-            (w - wi) ** 2.0 + (z[ind] - zi) ** 2.0
+            (w[ind] - wi) ** 2.0 + (z[ind] - zi) ** 2.0
         )
     # return longitude, latitude and height
     return (lon, lat, h)
