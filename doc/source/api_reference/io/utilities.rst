@@ -31,6 +31,12 @@ General Methods
 
 .. autofunction:: pyTMD.io.utilities.lazy_map
 
+.. autofunction:: pyTMD.io.utilities.register_datatree_subaccessor
+
+.. autofunction:: pyTMD.io.utilities.register_dataset_subaccessor
+
+.. autofunction:: pyTMD.io.utilities.register_dataarray_subaccessor
+
 .. autofunction:: pyTMD.io.utilities._complex_amplitude
 
 .. autofunction:: pyTMD.io.utilities._combine_complex

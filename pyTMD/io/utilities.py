@@ -12,16 +12,18 @@ PYTHON DEPENDENCIES:
         https://docs.xarray.dev/en/stable/
 
 UPDATE HISTORY:
+    Updated 12/2026: moved subaccessor registration functions here
     Written 12/2026
 """
 
 import re
 import gzip
 import pathlib
+import warnings
 import functools
 import numpy as np
 import xarray as xr
-from xarray.core import indexing
+from xarray.core import extensions, indexing
 from xarray.core.utils import equivalent
 from xarray.backends import BackendArray
 from pyTMD.utilities import Path
@@ -39,6 +41,9 @@ __all__ = [
     "lazy_variable",
     "LazyMapArray",
     "lazy_map",
+    "register_datatree_subaccessor",
+    "register_dataset_subaccessor",
+    "register_dataarray_subaccessor",
     "_complex_amplitude",
     "_combine_complex",
     "_bathymetry_mask",
@@ -377,6 +382,90 @@ def lazy_map(
         output_dtypes=[dtype],
         keep_attrs=keep_attrs,
     )
+
+
+class _SubAccessor:
+    """
+    Descriptor attaching a subaccessor to a ``tmd`` accessor
+
+    Based on ``xarray.core.extensions.CachedAccessor``
+
+    Parameters
+    ----------
+    accessor: type
+        Subaccessor class
+    parent: str
+        Attribute of the parent accessor holding the xarray object
+    """
+
+    def __init__(self, accessor: type, parent: str):
+        self._accessor = accessor
+        self._parent = parent
+
+    def __get__(self, obj, cls):
+        if obj is None:
+            return self._accessor
+        return self._accessor(getattr(obj, self._parent))
+
+
+def _register_subaccessor(name: str, cls: type, parent: str):
+    """
+    Register a subaccessor ``name`` on the ``tmd`` accessor ``cls``
+
+    Based on ``xarray.core.extensions._register_accessor``
+    """
+
+    def decorator(accessor):
+        if hasattr(cls, name):
+            warnings.warn(
+                f"registration of subaccessor {accessor!r} under name "
+                f"{name!r} for {cls!r} is overriding a preexisting attribute",
+                extensions.AccessorRegistrationWarning,
+                stacklevel=2,
+            )
+        setattr(cls, name, _SubAccessor(accessor, parent))
+        return accessor
+
+    return decorator
+
+
+def register_datatree_subaccessor(name):
+    """Register a custom subaccessor on ``DataTree`` objects
+
+    Parameters
+    ----------
+    name: str
+        Name of the subaccessor
+    """
+    from .dataset import DataTree
+
+    return _register_subaccessor(name, DataTree, "_dtree")
+
+
+def register_dataset_subaccessor(name):
+    """Register a custom subaccessor on ``Dataset`` objects
+
+    Parameters
+    ----------
+    name: str
+        Name of the subaccessor
+    """
+    from .dataset import Dataset
+
+    return _register_subaccessor(name, Dataset, "_ds")
+
+
+def register_dataarray_subaccessor(name):
+    """Register a custom subaccessor on ``DataArray`` objects
+
+    Parameters
+    ----------
+    name: str
+        Name of the subaccessor
+    """
+    from .dataset import DataArray
+
+    return _register_subaccessor(name, DataArray, "_da")
 
 
 def _complex_amplitude(

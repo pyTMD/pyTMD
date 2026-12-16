@@ -27,6 +27,7 @@ REFERENCES:
 UPDATE HISTORY:
     Updated 12/2025: no longer subclassing pathlib.Path for working directories
         fetch ocean pole tide file if it doesn't exist instead of raising error
+        change crs attribute to be a WKT string instead of a dictionary
     Updated 11/2025: near-complete rewrite of program to use xarray
     Updated 08/2024: convert outputs to be in -180:180 longitude convention
         added function to interpolate ocean pole tide values to coordinates
@@ -173,6 +174,6 @@ def open_dataset(
     if chunks is not None:
         ds = ds.chunk(chunks)
     # add attributes
-    ds.attrs["crs"] = pyproj.CRS.from_user_input(crs).to_dict()
+    ds.attrs["crs"] = pyproj.CRS.from_user_input(crs).to_wkt()
     # return xarray dataset
     return ds
