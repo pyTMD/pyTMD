@@ -782,12 +782,13 @@ def _zhu_closed_form(
     lat = np.zeros_like(lon)
     h = np.zeros_like(lon)
     # special case where w == 0 (exact polar solution)
-    (ind,) = np.nonzero(w == 0)
-    h[ind] = np.sign(z[ind]) * z[ind] - b_axis
-    lat[ind] = 90.0 * np.sign(z[ind])
+    if np.any(w == 0):
+        (ind,) = np.nonzero(w == 0)
+        h[ind] = np.sign(z[ind]) * z[ind] - b_axis
+        lat[ind] = 90.0 * np.sign(z[ind])
     # all other cases
-    (ind,) = np.nonzero(w != 0)
-    if ind.size > 0:
+    if np.any(w != 0):
+        (ind,) = np.nonzero(w != 0)
         l = e12 / 2.0
         m = (w[ind] / a_axis) ** 2.0
         n = ((1.0 - e12) * z[ind] / b_axis) ** 2.0
@@ -795,7 +796,7 @@ def _zhu_closed_form(
         k = (l**2.0 - m - n) * l**2.0
         q = (1.0 / 216.0) * (m + n - 4.0 * l**2) ** 3.0 + m * n * l**2.0
         D = np.sqrt((2.0 * q - m * n * l**2) * m * n * l**2)
-        B = i / 3.0 - (q + D) ** (1.0 / 3.0) - (q - D) ** (1.0 / 3.0)
+        B = i / 3.0 - np.cbrt(q + D) - np.cbrt(q - D)
         t = np.sqrt(np.sqrt(B**2 - k) - (B + i) / 2.0) - np.sign(
             m - n
         ) * np.sqrt((B - i) / 2.0)
