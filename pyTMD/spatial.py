@@ -12,6 +12,8 @@ PYTHON DEPENDENCIES:
 
 UPDATE HISTORY:
     Updated 12/2026: fix handling of sign for degree in DMS functions
+        fix Zhu closed form solution for converting to geodetic coordinates
+        use arctan2 in Bowring method for points on the polar axis
     Updated 08/2026: use np.hypot to calculate euclidean distances
     Updated 06/2026: use item() to extract scalars from 0-dimensional arrays
         standardize use of lambda (lmda) to denote longitudes
@@ -712,11 +714,11 @@ def _bowring_iterative(
     # calculate radius of parallel
     p = np.hypot(x, y)
     # initial estimated value for reduced parametric latitude
-    u = np.arctan(a_axis * z / (b_axis * p))
+    u = np.arctan2(a_axis * z, b_axis * p)
     # initial estimated value for latitude
-    phi = np.arctan(
-        (z + e22 * b_axis * np.sin(u) ** 3)
-        / (p - e12 * a_axis * np.cos(u) ** 3)
+    phi = np.arctan2(
+        z + e22 * b_axis * np.sin(u) ** 3,
+        p - e12 * a_axis * np.cos(u) ** 3,
     )
     phi0 = np.inf * np.ones_like(lon)
     # iterate to tolerance or to maximum number of iterations
@@ -725,11 +727,11 @@ def _bowring_iterative(
         # copy previous iteration of phi
         phi0 = np.copy(phi)
         # calculate reduced parametric latitude
-        u = np.arctan(b_axis * np.tan(phi) / a_axis)
+        u = np.arctan2(b_axis * np.sin(phi), a_axis * np.cos(phi))
         # estimate new value of latitude
-        phi = np.arctan(
-            (z + e22 * b_axis * np.sin(u) ** 3)
-            / (p - e12 * a_axis * np.cos(u) ** 3)
+        phi = np.arctan2(
+            z + e22 * b_axis * np.sin(u) ** 3,
+            p - e12 * a_axis * np.cos(u) ** 3,
         )
         # add to iterator
         i += 1
@@ -780,13 +782,13 @@ def _zhu_closed_form(
     # allocate for output latitude and height
     lat = np.zeros_like(lon)
     h = np.zeros_like(lon)
+    # special case where w == 0 (exact polar solution)
     if np.any(w == 0):
-        # special case where w == 0 (exact polar solution)
         (ind,) = np.nonzero(w == 0)
         h[ind] = np.sign(z[ind]) * z[ind] - b_axis
         lat[ind] = 90.0 * np.sign(z[ind])
-    else:
-        # all other cases
+    # all other cases
+    if np.any(w != 0):
         (ind,) = np.nonzero(w != 0)
         l = e12 / 2.0
         m = (w[ind] / a_axis) ** 2.0
@@ -795,16 +797,16 @@ def _zhu_closed_form(
         k = (l**2.0 - m - n) * l**2.0
         q = (1.0 / 216.0) * (m + n - 4.0 * l**2) ** 3.0 + m * n * l**2.0
         D = np.sqrt((2.0 * q - m * n * l**2) * m * n * l**2)
-        B = i / 3.0 - (q + D) ** (1.0 / 3.0) - (q - D) ** (1.0 / 3.0)
+        B = i / 3.0 - np.cbrt(q + D) - np.cbrt(q - D)
         t = np.sqrt(np.sqrt(B**2 - k) - (B + i) / 2.0) - np.sign(
             m - n
         ) * np.sqrt((B - i) / 2.0)
-        wi = w / (t + l)
+        wi = w[ind] / (t + l)
         zi = (1.0 - e12) * z[ind] / (t - l)
         # calculate latitude and height
         lat[ind] = np.degrees(np.arctan2(zi, ((1.0 - e12) * wi)))
         h[ind] = np.sign(t - 1.0 + l) * np.sqrt(
-            (w - wi) ** 2.0 + (z[ind] - zi) ** 2.0
+            (w[ind] - wi) ** 2.0 + (z[ind] - zi) ** 2.0
         )
     # return longitude, latitude and height
     return (lon, lat, h)

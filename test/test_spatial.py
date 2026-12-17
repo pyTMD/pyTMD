@@ -140,6 +140,38 @@ def test_convert_geodetic():
     assert np.allclose(height, h3)
 
 
+# PURPOSE: verify closed-form conversions with points at the poles
+def test_convert_geodetic_poles():
+    # locations with one point at each pole
+    longitude = np.array([0.0, 30.0, 0.0, -120.0])
+    latitude = np.array([90.0, 45.0, -90.0, -30.0])
+    height = np.array([10.0, 100.0, 20.0, 50.0])
+    x, y, z = pyTMD.spatial.to_cartesian(longitude, latitude, h=height)
+    # place the polar points exactly on the rotation axis
+    x[[0, 2]] = 0.0
+    y[[0, 2]] = 0.0
+    ln, lt, h = pyTMD.spatial.to_geodetic(x, y, z, method="zhu")
+    assert np.allclose(longitude, ln)
+    assert np.allclose(latitude, lt)
+    assert np.allclose(height, h)
+
+
+# PURPOSE: verify Bowring conversions for points on the polar axis
+def test_convert_geodetic_polar_axis():
+    # one point at each pole and two points away from the poles
+    longitude = np.array([0.0, 30.0, 0.0, -120.0])
+    latitude = np.array([90.0, 45.0, -90.0, -30.0])
+    height = np.array([10.0, 100.0, 20.0, 50.0])
+    x, y, z = pyTMD.spatial.to_cartesian(longitude, latitude, h=height)
+    # place the polar points exactly on the rotation axis
+    x[[0, 2]] = 0.0
+    y[[0, 2]] = 0.0
+    ln, lt, h = pyTMD.spatial.to_geodetic(x, y, z, method="bowring")
+    assert np.allclose(longitude, ln)
+    assert np.allclose(latitude, lt)
+    assert np.allclose(height, h)
+
+
 # PURPOSE: test calculation of geocentric latitudes
 def test_geocentric_latitude():
     # WGS84 ellipsoidal parameters
