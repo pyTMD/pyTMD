@@ -12,6 +12,7 @@ PYTHON DEPENDENCIES:
 
 UPDATE HISTORY:
     Updated 12/2026: fix handling of sign for degree in DMS functions
+        use arctan2 in Bowring method for points on the polar axis
     Updated 08/2026: use np.hypot to calculate euclidean distances
     Updated 06/2026: use item() to extract scalars from 0-dimensional arrays
         standardize use of lambda (lmda) to denote longitudes
@@ -712,11 +713,11 @@ def _bowring_iterative(
     # calculate radius of parallel
     p = np.hypot(x, y)
     # initial estimated value for reduced parametric latitude
-    u = np.arctan(a_axis * z / (b_axis * p))
+    u = np.arctan2(a_axis * z, b_axis * p)
     # initial estimated value for latitude
-    phi = np.arctan(
-        (z + e22 * b_axis * np.sin(u) ** 3)
-        / (p - e12 * a_axis * np.cos(u) ** 3)
+    phi = np.arctan2(
+        z + e22 * b_axis * np.sin(u) ** 3,
+        p - e12 * a_axis * np.cos(u) ** 3,
     )
     phi0 = np.inf * np.ones_like(lon)
     # iterate to tolerance or to maximum number of iterations
@@ -725,11 +726,11 @@ def _bowring_iterative(
         # copy previous iteration of phi
         phi0 = np.copy(phi)
         # calculate reduced parametric latitude
-        u = np.arctan(b_axis * np.tan(phi) / a_axis)
+        u = np.arctan2(b_axis * np.sin(phi), a_axis * np.cos(phi))
         # estimate new value of latitude
-        phi = np.arctan(
-            (z + e22 * b_axis * np.sin(u) ** 3)
-            / (p - e12 * a_axis * np.cos(u) ** 3)
+        phi = np.arctan2(
+            z + e22 * b_axis * np.sin(u) ** 3,
+            p - e12 * a_axis * np.cos(u) ** 3,
         )
         # add to iterator
         i += 1

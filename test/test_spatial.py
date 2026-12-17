@@ -183,6 +183,22 @@ def test_geocentric_latitude():
     assert np.allclose(np.degrees(theta), validation, atol=1e-5)
 
 
+# PURPOSE: verify Bowring conversions for points on the polar axis
+def test_convert_geodetic_polar_axis():
+    # one point at each pole and two points away from the poles
+    longitude = np.array([0.0, 30.0, 0.0, -120.0])
+    latitude = np.array([90.0, 45.0, -90.0, -30.0])
+    height = np.array([10.0, 100.0, 20.0, 50.0])
+    x, y, z = pyTMD.spatial.to_cartesian(longitude, latitude, h=height)
+    # place the polar points exactly on the rotation axis
+    x[[0, 2]] = 0.0
+    y[[0, 2]] = 0.0
+    ln, lt, h = pyTMD.spatial.to_geodetic(x, y, z, method="bowring")
+    assert np.allclose(longitude, ln)
+    assert np.allclose(latitude, lt)
+    assert np.allclose(height, h)
+
+
 # PURPOSE: test wrap longitudes
 def test_wrap_longitudes():
     # number of data points
