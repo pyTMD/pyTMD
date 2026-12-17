@@ -275,10 +275,19 @@ def test_solar_longitude(method):
     expected = {}
     expected["Kubo"] = 133.4492296970
     expected["Meeus"] = 133.4508217718
-    expected["VSOP87"] = 133.4395890896
+    expected["VSOP87"] = 133.4489212046
     # test longitudes
     lambda_sun = pyTMD.astro.solar_longitude(MJD, ephemerides=method)
     assert np.allclose(np.degrees(lambda_sun), expected[method], atol=1e-9)
+
+def test_solar_longitude_meeus_example():
+    """Apparent longitude of the Sun from Meeus (1991) Example 25.b
+    """
+    # 1992 October 13.0 TD
+    MJD = 48908.0
+    expected = 199.0 + 54.0/60.0 + 21.818/3600.0
+    lambda_sun = pyTMD.astro.solar_longitude(MJD, ephemerides="VSOP87")
+    assert np.isclose(np.degrees(lambda_sun), expected, atol=2.0/3600.0)
 
 # parametrize method for determining the solar radius
 @pytest.mark.parametrize("method", ["Kubo", "Meeus", "VSOP87"])
@@ -308,7 +317,7 @@ def test_solar_approximate(method):
     expected["Montenbruck"] = (-0.97091717601, -0.0206575736, 0.29291204417)
     expected["Kubo"] = (-0.9709365152, -0.0206263698, 0.29291433411)
     expected["Meeus"] = (-0.97091822608, -0.02065299465, 0.29290057914)
-    expected["VSOP87"] = (-0.97091253658, -0.02046266071, 0.29295838337)
+    expected["VSOP87"] = (-0.97092281574, -0.0206212416, 0.29291319332)
     # calculate approximate solar ephemerides
     x, y, z = pyTMD.astro.solar_ecef(MJD, ephemerides=method)
     assert np.allclose(x / AU, expected[method][0], atol=1e-9)
