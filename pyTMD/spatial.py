@@ -12,6 +12,7 @@ PYTHON DEPENDENCIES:
 
 UPDATE HISTORY:
     Updated 12/2026: fix handling of sign for degree in DMS functions
+        fix Zhu closed form solution for converting to geodetic coordinates
         use arctan2 in Bowring method for points on the polar axis
     Updated 08/2026: use np.hypot to calculate euclidean distances
     Updated 06/2026: use item() to extract scalars from 0-dimensional arrays
