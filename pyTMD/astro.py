@@ -500,7 +500,7 @@ def delaunay_arguments(MJD: np.ndarray, **kwargs):
         # mean argument of the Moon (degrees)
         # (angular distance from the ascending node)
         lunar_argument = np.array(
-            [92.27191, 483202.017538, -0.0036825, 1.0 / 327270.0]
+            [93.27191, 483202.017538, -0.0036825, 1.0 / 327270.0]
         )
         F = polynomial_sum(lunar_argument, T)
         # mean elongation of the Moon from the Sun (degrees)

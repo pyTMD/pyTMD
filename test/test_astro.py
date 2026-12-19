@@ -197,7 +197,7 @@ def test_nutation_angles(method):
     # estimate the nutation in longitude and obliquity
     dpsi, deps = pyTMD.astro._nutation_angles(T, method=method)
     # tolerances for each method
-    atol = dict(Meeus=0.08, IERS=0.002, USNO=0.4, approximate=0.3)
+    atol = dict(Meeus=0.02, IERS=0.002, USNO=0.4, approximate=0.3)
     # check nutation angles against validation time series
     assert np.allclose(
         pyTMD.math.rad2asec(dpsi), validation['dpsi'], atol=atol[method]
