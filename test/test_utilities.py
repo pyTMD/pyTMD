@@ -8,6 +8,7 @@ import io
 import gzip
 import pytest
 import pathlib
+import warnings
 import pyTMD.datasets
 import pyTMD.utilities
 
@@ -86,3 +87,22 @@ def test_url_split(URL):
     url = pyTMD.utilities.Path(URL).resolve()
     assert str(url) == URL
     assert pyTMD.utilities.is_valid_url(url)
+
+
+@pytest.mark.parametrize(
+    "URL",
+    [
+        "s3://pytmd-scratch/CATS2008/grid_CATS2008",
+        "S3://pytmd-scratch/CATS2008/grid_CATS2008",
+        "S3://pytmd-scratch",
+    ],
+    ids=["lower", "upper", "bucket-only"],
+)
+def test_s3_bucket(URL):
+    with warnings.catch_warnings(record=True) as record:
+        warnings.simplefilter("always")
+        bucket = pyTMD.utilities.s3_bucket(URL)
+    assert bucket == "pytmd-scratch"
+    assert not [
+        w for w in record if issubclass(w.category, DeprecationWarning)
+    ]

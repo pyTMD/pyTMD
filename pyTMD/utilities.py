@@ -1649,7 +1649,7 @@ def s3_bucket(presigned_url: str) -> str:
         s3 bucket name
     """
     host = url_split(presigned_url)
-    bucket = re.sub(r"s3:\/\/", r"", host[0], re.IGNORECASE)
+    bucket = re.sub(r"s3:\/\/", r"", host[0], flags=re.IGNORECASE)
     return bucket
 
 
