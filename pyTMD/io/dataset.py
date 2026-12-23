@@ -911,8 +911,7 @@ class Dataset:
             Interpolated ``Dataset``
         """
         # pad global grids along x-dimension (if necessary)
-        if self.is_global:
-            self._ds = self.pad(n=1)
+        ds = self.pad(n=1) if self.is_global else self._ds
         # verify longitudinal convention for geographic models
         if self.crs.is_geographic:
             # grid spacing in x-direction
@@ -927,7 +926,7 @@ class Dataset:
                 # tide model convention (-180:180)
                 x = xr.where(x > 180.0, x - 360.0, x)
         # interpolate dataset using built-in xarray methods
-        other = self._ds.interp(x=x, y=y, method=method)
+        other = ds.interp(x=x, y=y, method=method)
         # return xarray dataset
         return other
 
