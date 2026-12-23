@@ -1303,7 +1303,8 @@ def solar_longitude(
         # correct for aberration of light
         if include_aberration:
             # convert to apparent longitude
-            omega = np.radians(125.04 - 1934.136 * T)
+            # (node rate is per Julian century, not millennium)
+            omega = np.radians(125.04 - 19341.36 * T)
             H += -0.00569 - 0.00478 * np.sin(omega)
     else:
         raise ValueError("Invalid ephemerides method")
