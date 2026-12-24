@@ -14,6 +14,7 @@ UPDATE HISTORY:
     Updated 12/2026: fix handling of sign for degree in DMS functions
         fix Zhu closed form solution for converting to geodetic coordinates
         use arctan2 in Bowring method for points on the polar axis
+        use Bowring height in Moritz method for points near the polar axis
     Updated 08/2026: use np.hypot to calculate euclidean distances
     Updated 06/2026: use item() to extract scalars from 0-dimensional arrays
         standardize use of lambda (lmda) to denote longitudes
@@ -652,7 +653,7 @@ def _moritz_iterative(
     # calculate radius of parallel
     p = np.hypot(x, y)
     # initial estimated value for phi using h=0
-    phi = np.arctan(z / (p * (1.0 - ecc1**2)))
+    phi = np.arctan2(z, p * (1.0 - ecc1**2))
     # iterate to tolerance or to maximum number of iterations
     i = 0
     while np.any(np.abs(h - h0) > eps) and (i <= iterations):
@@ -660,10 +661,10 @@ def _moritz_iterative(
         h0 = np.copy(h)
         # calculate radius of curvature
         N = a_axis / np.sqrt(1.0 - ecc1**2 * np.sin(phi) ** 2)
-        # estimate new value of height
-        h = p / np.cos(phi) - N
+        # estimate new value of height (Bowring, 1985)
+        h = p * np.cos(phi) + z * np.sin(phi) - a_axis**2 / N
         # estimate new value for latitude using heights
-        phi = np.arctan(z / (p * (1.0 - ecc1**2 * N / (N + h))))
+        phi = np.arctan2(z, p * (1.0 - ecc1**2 * N / (N + h)))
         # add to iterator
         i += 1
     # convert latitudes and fix values
