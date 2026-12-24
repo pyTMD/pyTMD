@@ -523,50 +523,129 @@ class Dataset:
         null_points = xi.isnull()
         # allocate for indices of valid elements
         element = xr.zeros_like(x, dtype="i")
-        # find the valid elements and barycentric coordinates
-        for i, elem in enumerate(ds.element):
-            # x and y coordinates of element vertices
-            x_elem = ds.x.isel(element=i).drop_vars("element")
-            y_elem = ds.y.isel(element=i).drop_vars("element")
-            # copy x-coordinates to not affect outside array
-            xtmp = x.copy(deep=False)
-            # if model is geographic:
-            # check if element crosses a meridian
-            if self.crs.is_geographic:
-                # calculate winding number of triangle element
-                # negative winding numbers are clockwise
-                wind = _winding_number(x_elem, y_elem)
-                # shift coordinates for meridian crossings
-                if (wind < 0) & (x_elem < 0.0).any():
-                    # adjust points to be 0:360
-                    x_elem = x_elem.where(x_elem >= 0.0, x_elem + 360.0)
-                    xtmp = xtmp.where(xtmp >= 0, xtmp + 360.0)
-                elif (wind < 0) & (x_elem > 180.0).any():
-                    # adjust points to be -180:180
-                    x_elem = x_elem.where(x_elem <= 180.0, x_elem - 360.0)
-                    xtmp = xtmp.where(xtmp <= 180.0, xtmp - 360.0)
-            # convert model coordinates to barycentric
-            xi_elem, eta_elem = _to_barycentric(x_elem, y_elem, xtmp, y)
-            # drop dimensions
-            xi_elem = xi_elem.drop_vars("vertex", errors="ignore")
-            eta_elem = eta_elem.drop_vars("vertex", errors="ignore")
-            # determine if points are within element and need values
-            inside_element = _inside_triangle(xi_elem, eta_elem)
-            # skip if nothing is inside the element
-            if not np.any(inside_element & null_points):
-                continue
-            # save barycentric coordinates and indices
-            update_element = np.logical_not(inside_element & null_points)
-            xi = xi.where(update_element, xi_elem, drop=False)
-            eta = eta.where(update_element, eta_elem, drop=False)
-            element = element.where(update_element, i, drop=False)
-            # can quit search if all interpolation points have values
-            null_points = xi.isnull()
-            if not null_points.any():
-                break
+        # Only batch the standard finite-element layout. Scalar xarray
+        # indexing merges per-element ancillary coordinates as it goes.
+        nblock = 1
+        mesh_dims = {"element", "vertex"}
+        if (
+            ds.sizes["element"] > 1
+            and "element" in ds.coords
+            and set(ds.x.dims) == set(ds.y.dims) == mesh_dims
+            and not any(
+                name not in {"x", "y", "vertex", "element"}
+                and "element" in coord.dims
+                for name, coord in ds.coords.items()
+            )
+        ):
+            npoint = xr.broadcast(x, y)[0].size
+            nblock = min(256, 65536 // max(1, npoint))
+        if nblock > 1:
+            # Keep the scan dimension separate from user-supplied labels.
+            dim = "_triangle"
+            names = (
+                set(ds.variables)
+                | set(x.dims)
+                | set(y.dims)
+                | set(x.coords)
+                | set(y.coords)
+            )
+            while dim in names:
+                dim = "_" + dim
+            geographic = self.crs.is_geographic
+            for start in range(0, ds.sizes["element"], nblock):
+                block = (
+                    ds[["x", "y"]]
+                    .isel(element=slice(start, start + nblock))
+                    .rename(element=dim)
+                    .compute()
+                )
+                xv = block.x.transpose("vertex", dim)
+                yv = block.y.transpose("vertex", dim)
+                xtmp = x
+                if geographic:
+                    wind = _winding_number(xv, yv)
+                    west = (wind < 0) & (xv < 0.0).any("vertex")
+                    east = (wind < 0) & ~west & (xv > 180.0).any("vertex")
+                    if west.any():
+                        xv = xr.where(
+                            west & (xv < 0), xv + 360.0, xv
+                        ).transpose(*yv.dims)
+                        xtmp = xr.where(west & (x < 0), x + 360.0, x)
+                    if east.any():
+                        xv = xr.where(
+                            east & (xv > 180), xv - 360.0, xv
+                        ).transpose(*yv.dims)
+                        xtmp = xr.where(east & (x > 180), x - 360.0, xtmp)
+                xi_elem, eta_elem = _to_barycentric(xv, yv, xtmp, y)
+                xi_elem = xi_elem.drop_vars("vertex", errors="ignore")
+                eta_elem = eta_elem.drop_vars("vertex", errors="ignore")
+                inside = _inside_triangle(xi_elem, eta_elem)
+                found = inside.any(dim) & null_points
+                if not found.any():
+                    continue
+                # For shared edges and overlapping elements, keep the
+                # first containing triangle in mesh order.
+                first = inside.argmax(dim).compute()
+                unchanged = ~found
+                xi = xi.where(
+                    unchanged, xi_elem.isel({dim: first}).drop_vars(dim)
+                )
+                eta = eta.where(
+                    unchanged, eta_elem.isel({dim: first}).drop_vars(dim)
+                )
+                element = element.where(unchanged, start + first)
+                null_points = xi.isnull()
+                if not null_points.any():
+                    break
+        else:
+            # find the valid elements and barycentric coordinates
+            for i, elem in enumerate(ds.element):
+                # x and y coordinates of element vertices
+                x_elem = ds.x.isel(element=i).drop_vars("element")
+                y_elem = ds.y.isel(element=i).drop_vars("element")
+                # copy x-coordinates to not affect outside array
+                xtmp = x.copy(deep=False)
+                # if model is geographic:
+                # check if element crosses a meridian
+                if self.crs.is_geographic:
+                    # calculate winding number of triangle element
+                    # negative winding numbers are clockwise
+                    wind = _winding_number(x_elem, y_elem)
+                    # shift coordinates for meridian crossings
+                    if (wind < 0) & (x_elem < 0.0).any():
+                        # adjust points to be 0:360
+                        x_elem = x_elem.where(x_elem >= 0.0, x_elem + 360.0)
+                        xtmp = xtmp.where(xtmp >= 0, xtmp + 360.0)
+                    elif (wind < 0) & (x_elem > 180.0).any():
+                        # adjust points to be -180:180
+                        x_elem = x_elem.where(x_elem <= 180.0, x_elem - 360.0)
+                        xtmp = xtmp.where(xtmp <= 180.0, xtmp - 360.0)
+                # convert model coordinates to barycentric
+                xi_elem, eta_elem = _to_barycentric(x_elem, y_elem, xtmp, y)
+                # drop dimensions
+                xi_elem = xi_elem.drop_vars("vertex", errors="ignore")
+                eta_elem = eta_elem.drop_vars("vertex", errors="ignore")
+                # determine if points are within element and need values
+                inside_element = _inside_triangle(xi_elem, eta_elem)
+                # skip if nothing is inside the element
+                if not np.any(inside_element & null_points):
+                    continue
+                # save barycentric coordinates and indices
+                update_element = np.logical_not(inside_element & null_points)
+                xi = xi.where(update_element, xi_elem, drop=False)
+                eta = eta.where(update_element, eta_elem, drop=False)
+                element = element.where(update_element, i, drop=False)
+                # can quit search if all interpolation points have values
+                null_points = xi.isnull()
+                if not null_points.any():
+                    break
         # get shape functions and convert to DataArray
         N = _shape_functions(xi, eta, kwargs["order"])
         beta = xr.concat(N, dim="node")
+        # Eager block geometry must not change Dask's original
+        # node-by-node reduction order when interpolating chunked data.
+        if nblock > 1 and (ds.x.chunks is not None or ds.y.chunks is not None):
+            beta = beta.chunk({"node": 1})
         # allocate for output dataset
         other = xr.Dataset()
         # copy attributes

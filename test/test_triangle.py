@@ -6,6 +6,7 @@ Tests the interpolation of triangular elements
 import pytest
 import pyTMD
 import numpy as np
+import xarray as xr
 
 
 # PURPOSE: test first and second order shape functions
@@ -98,3 +99,54 @@ def test_winding_number():
     xv[xv < 0] += 1.0
     wind = pyTMD.interpolate._winding_number(xv, yv)
     assert wind >= 0
+
+
+@pytest.mark.parametrize("order", [1, 2])
+@pytest.mark.parametrize("chunked", [False, True])
+def test_interpolate_unstructured_mesh(order, chunked):
+    # The first triangle crosses the dateline. The other two coincide but
+    # carry different tide heights, so selecting the first one matters.
+    heights = np.array([1 + 2j, 3 + 4j, 9 + 8j])
+    ds = xr.Dataset(
+        {
+            "m2": (
+                ("element", "node"),
+                np.repeat(heights[:, None], 3 * order, axis=1),
+            ),
+            "x": (
+                ("element", "vertex"),
+                [[179, -179, 179], [0, 2, 0], [0, 2, 0]],
+            ),
+            "y": (("element", "vertex"), [[0, 0, 2], [0, 0, 2], [0, 0, 2]]),
+        },
+        coords={"element": [101, 205, 389], "vertex": np.arange(3)},
+        attrs={"grid_type": "unstructured"},
+    )
+    ds.element.attrs["order"] = order
+    if chunked:
+        pytest.importorskip("dask.array")
+        ds = ds.chunk({"element": 1})
+    x = xr.DataArray([[-179.5, 1.0], [0.0, 30.0]], dims=("row", "col"))
+    y = xr.DataArray([[0.1, 1.0], [0.0, 40.0]], dims=("row", "col"))
+    out = ds.tmd.interp(x, y)
+    assert out.m2.dims == x.dims
+    np.testing.assert_allclose(
+        out.m2, [[heights[0], heights[1]], [heights[1], np.nan + 1j * np.nan]]
+    )
+    np.testing.assert_array_equal(
+        out.element.values.ravel()[:3], [101, 205, 205]
+    )
+    np.testing.assert_array_equal(out.x, x)
+    np.testing.assert_array_equal(out.y, y)
+
+    if not chunked:
+        annotated = ds.assign_coords(
+            region=("element", ["west", "east", "east"])
+        )
+        labelled = annotated.tmd.interp(x, y)
+        np.testing.assert_array_equal(
+            labelled.region, [["west", "east"], ["east", "west"]]
+        )
+        xr.testing.assert_identical(labelled.drop_vars("region"), out)
+        renamed = ds.set_coords(["x", "y"]).rename(vertex="corner")
+        np.testing.assert_allclose(renamed.tmd.interp(x, y).m2, out.m2)
