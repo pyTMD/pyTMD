@@ -156,6 +156,20 @@ def test_convert_geodetic_poles():
     assert np.allclose(height, h)
 
 
+# PURPOSE: verify closed-form conversions where m and n are nearly equal
+@pytest.mark.parametrize("height", [-500.0, 0.0, 1000.0])
+def test_convert_geodetic_zhu_mid_latitudes(height):
+    # latitudes around +/-45.29 degrees where m ~ n
+    latitude = np.concatenate([np.linspace(45.28, 45.30, 20001), [-45.2886]])
+    longitude = np.zeros_like(latitude)
+    h = np.full_like(latitude, height)
+    x, y, z = pyTMD.spatial.to_cartesian(longitude, latitude, h=h)
+    ln, lt, h3 = pyTMD.spatial.to_geodetic(x, y, z, method="zhu")
+    assert np.all(np.isfinite(lt)) and np.all(np.isfinite(h3))
+    assert np.allclose(latitude, lt, rtol=0.0, atol=1e-10)
+    assert np.allclose(h, h3, rtol=0.0, atol=1e-6)
+
+
 # PURPOSE: verify Bowring conversions for points on the polar axis
 def test_convert_geodetic_polar_axis():
     # one point at each pole and two points away from the poles

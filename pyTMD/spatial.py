@@ -798,9 +798,10 @@ def _zhu_closed_form(
         q = (1.0 / 216.0) * (m + n - 4.0 * l**2) ** 3.0 + m * n * l**2.0
         D = np.sqrt((2.0 * q - m * n * l**2) * m * n * l**2)
         B = i / 3.0 - np.cbrt(q + D) - np.cbrt(q - D)
-        t = np.sqrt(np.sqrt(B**2 - k) - (B + i) / 2.0) - np.sign(
-            m - n
-        ) * np.sqrt((B - i) / 2.0)
+        # sign(m - n) * sqrt((B - i) / 2) without the cancellation in
+        # (B - i) near m == n (|lat| ~ 45.3 degrees), where it can go negative
+        sqrtBk = np.sqrt(B**2 - k)
+        t = np.sqrt(sqrtBk - (B + i) / 2.0) - l * (m - n) / (2.0 * sqrtBk)
         wi = w[ind] / (t + l)
         zi = (1.0 - e12) * z[ind] / (t - l)
         # calculate latitude and height
