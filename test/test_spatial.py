@@ -172,6 +172,20 @@ def test_convert_geodetic_polar_axis():
     assert np.allclose(height, h)
 
 
+# PURPOSE: verify Moritz conversions on and near the polar axis
+def test_convert_geodetic_moritz_polar_axis():
+    # semiminor axis of the WGS84 ellipsoid
+    b_axis = (1.0 - pyTMD.spatial._wgs84.flat) * pyTMD.spatial._wgs84.a_axis
+    # points on the polar axis and millimeters to meters away from it
+    height = np.array([10.0, 20.0, 10.0, 10.0, 10.0])
+    x = np.array([0.0, 0.0, 1e-3, 1e-2, 1.0])
+    y = np.zeros_like(x)
+    z = np.array([1.0, -1.0, 1.0, 1.0, 1.0]) * (b_axis + height)
+    ln, lt, h = pyTMD.spatial.to_geodetic(x, y, z, method="moritz")
+    assert np.allclose([90.0, -90.0, 90.0, 90.0, 90.0], lt)
+    assert np.allclose(height, h)
+
+
 # PURPOSE: test calculation of geocentric latitudes
 def test_geocentric_latitude():
     # WGS84 ellipsoidal parameters
