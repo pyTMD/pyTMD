@@ -65,6 +65,25 @@ def test_doodson_table():
     for key, val in coefficients.items():
         assert (pyTMD.constituents._parse_name(key) == key)
 
+def test_compound_tides():
+    """
+    Test that the coefficients of compound tides sum from their parents
+    """
+    # JSON file of Doodson coefficients
+    table = get_data_path(['data','doodson.json'])
+    with table.open(mode='r', encoding='utf8') as fid:
+        coefficients = json.load(fid)
+    # parent constituents of each compound tide
+    compounds = {
+        '2mns4': dict(m2=2, n2=1, s2=-1),
+        '2mnus4': dict(m2=2, nu2=1, s2=-1),
+        'nk3': dict(n2=1, k1=1),
+        'snk5': dict(s2=1, n2=1, k1=1),
+    }
+    for key, parents in compounds.items():
+        exp = sum(n*np.array(coefficients[c]) for c, n in parents.items())
+        assert np.all(exp == coefficients[key])
+
 def test_doodson():
     """
     Tests the calculation of Doodson numbers
