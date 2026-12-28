@@ -1,7 +1,7 @@
 #!/usr/bin/env python
 """
 polar_motion.py
-Written by Tyler Sutterley (11/2026)
+Written by Tyler Sutterley (12/2026)
 Prediction routines for pole tides and Earth Orientation Parameters (EOPs)
 
 PYTHON DEPENDENCIES:
@@ -19,6 +19,7 @@ PROGRAM DEPENDENCIES:
     math.py: Special functions of mathematical physics
 
 UPDATE HISTORY:
+    Updated 12/2026: fix coefficients and arguments in earth_orientation
     Updated 11/2026: use the same wobble sign for all mean pole conventions
     Updated 06/2026: standardize use of lambda (lmda) to denote longitudes
     Updated 05/2026: use numpy hypot function to calculate magnitudes
@@ -384,7 +385,7 @@ def earth_orientation(
     delaunay_table[:, 17] = [0, 0, 2, 0, 2, 1, 1]  # oo1
     delaunay_table[:, 18] = [1, 0, 2, 0, 2, 1, 1]  # ups1
     delaunay_table[:, 19] = [-2, 0, -2, 0, -2, 2, 0]  # 2n2
-    delaunay_table[:, 20] = [0, 0, -2, -2, -2, 0, 0]  # mu2
+    delaunay_table[:, 20] = [0, 0, -2, -2, -2, 2, 0]  # mu2
     delaunay_table[:, 21] = [-1, 0, -2, 0, -2, 2, 0]  # n2
     delaunay_table[:, 22] = [1, 0, -2, -2, -2, 2, 0]  # nu2
     delaunay_table[:, 23] = [0, 0, -2, 0, -2, 2, 0]  # m2
@@ -404,26 +405,28 @@ def earth_orientation(
         ),
     )
     # EOP corrections table [dX, dY, dUT]
+    # IERS Conventions (2010) tables 8.2 and 8.3 with the coefficients
+    # adjusted for the multiples of 90 degrees (K) in the arguments
     dEOP = np.zeros((3, 30), dtype=np.complex128)
     dEOP[:, 0] = [0.0003 - 0.0034j, -0.0034 - 0.0003j, 0.0103 + 0.0031j]
     dEOP[:, 1] = [0.0005 - 0.0042j, -0.0041 - 0.0005j, 0.0119 + 0.0039j]
     dEOP[:, 2] = [0.0062 - 0.0263j, -0.0263 - 0.0062j, 0.0512 + 0.0250j]
-    dEOP[:, 3] = [0.0013 - 0.0050j, -0.0050 - 0.0013j, 0.0097 + 0.0047j]
+    dEOP[:, 3] = [0.0013 - 0.0050j, -0.0050 - 0.0013j, 0.0091 + 0.0047j]
     dEOP[:, 4] = [0.0488 - 0.1329j, -0.1329 - 0.0488j, 0.1602 + 0.1207j]
-    dEOP[:, 5] = [-0.0007 + 0.0017j, 0.0017 + 0.0007j, -0.0019 - 0.0007j]
-    dEOP[:, 6] = [-0.0045 + 0.0096j, 0.0096 + 0.0045j, -0.0086 - 0.0075j]
-    dEOP[:, 7] = [-0.0009 + 0.0018j, 0.0018 + 0.0009j, -0.0016 - 0.0014j]
+    dEOP[:, 5] = [0.0007 - 0.0017j, -0.0017 - 0.0007j, 0.0019 + 0.0015j]
+    dEOP[:, 6] = [0.0045 - 0.0096j, -0.0096 - 0.0045j, 0.0086 + 0.0075j]
+    dEOP[:, 7] = [0.0009 - 0.0018j, -0.0018 - 0.0009j, 0.0016 + 0.0014j]
     dEOP[:, 8] = [0.0015 - 0.0030j, -0.0030 - 0.0015j, 0.0031 + 0.0019j]
     dEOP[:, 9] = [0.0261 - 0.0512j, -0.0512 - 0.0261j, 0.0551 + 0.0310j]
-    dEOP[:, 10] = [0.0006 + 0.0012j, -0.0012 + 0.0006j, 0.0007 + 0.0013j]
-    dEOP[:, 11] = [-0.0775 + 0.1517j, -0.1517 - 0.0775j, 0.1762 + 0.0855j]
-    dEOP[:, 12] = [-0.0006 + 0.0012j, 0.0012 + 0.0006j, -0.0014 - 0.0006j]
-    dEOP[:, 13] = [-0.0011 + 0.0021j, 0.0021 + 0.0011j, -0.0027 - 0.0011j]
-    dEOP[:, 14] = [-0.0007 + 0.0014j, 0.0014 + 0.0007j, -0.0029 - 0.0004j]
-    dEOP[:, 15] = [-0.0035 + 0.0073j, 0.0073 + 0.0035j, -0.0019 - 0.0161j]
-    dEOP[:, 16] = [-0.0004 + 0.0011j, 0.0011 + 0.0004j, -0.0041 + 0.0001j]
-    dEOP[:, 17] = [-0.0011 + 0.0034j, 0.0034 + 0.0011j, -0.0144 + 0.0004j]
-    dEOP[:, 18] = [0.0000 + 0.0006j, 0.0006 + 0.0000j, -0.0040 + 0.0002j]
+    dEOP[:, 10] = [0.0012 + 0.0006j, 0.0006 - 0.0012j, -0.0007 + 0.0013j]
+    dEOP[:, 11] = [0.0775 - 0.1517j, -0.1517 - 0.0775j, 0.1762 + 0.0855j]
+    dEOP[:, 12] = [0.0006 - 0.0012j, -0.0012 - 0.0006j, 0.0014 + 0.0006j]
+    dEOP[:, 13] = [0.0011 - 0.0021j, -0.0021 - 0.0011j, 0.0027 + 0.0011j]
+    dEOP[:, 14] = [0.0007 - 0.0014j, -0.0014 - 0.0007j, 0.0029 + 0.0004j]
+    dEOP[:, 15] = [0.0035 - 0.0073j, -0.0073 - 0.0035j, 0.0161 + 0.0019j]
+    dEOP[:, 16] = [0.0004 - 0.0011j, -0.0011 - 0.0004j, 0.0041 - 0.0001j]
+    dEOP[:, 17] = [0.0011 - 0.0034j, -0.0034 - 0.0011j, 0.0144 - 0.0004j]
+    dEOP[:, 18] = [0.0000 - 0.0006j, -0.0006 - 0.0000j, 0.0040 - 0.0002j]
     dEOP[:, 19] = [-0.0016 - 0.0061j, 0.0034 + 0.0031j, -0.0018 - 0.0064j]
     dEOP[:, 20] = [-0.0020 - 0.0076j, 0.0042 + 0.0034j, -0.0022 - 0.0074j]
     dEOP[:, 21] = [-0.0129 - 0.0569j, 0.0329 + 0.0111j, -0.0156 - 0.0379j]
@@ -434,7 +437,7 @@ def earth_orientation(
     dEOP[:, 26] = [0.0035 - 0.0085j, 0.0051 + 0.0033j, -0.0002 - 0.0044j]
     dEOP[:, 27] = [0.0636 - 0.1441j, 0.0866 + 0.0592j, -0.0016 - 0.0755j]
     dEOP[:, 28] = [0.0006 - 0.0012j, 0.0007 + 0.0005j, -0.0000 - 0.0006j]
-    dEOP[:, 29] = [0.0191 - 0.0385j, 0.0231 + 0.0177j, -0.0004 - 0.0210j]
+    dEOP[:, 29] = [0.0191 - 0.0385j, 0.0231 + 0.0177j, 0.0004 - 0.0210j]
     # convert EOP corrections to DataArray
     dEOP = xr.DataArray(
         dEOP,
