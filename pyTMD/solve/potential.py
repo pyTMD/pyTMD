@@ -1,7 +1,7 @@
 #!/usr/bin/env python
 """
 potential.py
-Written by Tyler Sutterley (10/2026)
+Written by Tyler Sutterley (12/2026)
 Spherical harmonic expansions and summations
 
 PYTHON DEPENDENCIES:
@@ -20,6 +20,8 @@ PROGRAM DEPENDENCIES:
     spatial.py: utilities for working with geospatial data
 
 UPDATE HISTORY:
+    Updated 12/2026: use the geocentric latitude spacing at each latitude and
+        fix the longitude spacing and weights when integrating harmonics
     Updated 10/2026: added function to estimate crustal deformation for
         non-geographic coordinates using a Green's function approach
         add different variable options for converting harmonics
@@ -136,12 +138,11 @@ def ocean_harmonics(
     # calculate colatitude and longitude (radians)
     theta = np.radians(90.0 - geolat)
     lmda = np.radians(ds.x)
-    # convert longitudes to range 0:360 (if previously -180:180)
-    lmda = lmda.where(lmda >= 0, lmda + 2.0 * np.pi, drop=False)
     # multiply sin(th) with differentials of theta and lambda
     # to calculate the integration factor at each latitude
-    dlam = np.abs(lmda[1] - lmda[0])
-    dth = np.abs(theta[1] - theta[0])
+    dlam = np.abs(lmda[-1] - lmda[0]) / (len(lmda) - 1)
+    # geocentric latitudes are not evenly spaced for an even geodetic grid
+    dth = np.abs(np.gradient(theta))
     int_fact = np.sin(theta) * dlam * dth
 
     # spherical harmonic degree and order
@@ -163,6 +164,12 @@ def ocean_harmonics(
     # calculate cos/sin of lambda arrays
     m_cos = np.cos(S.m.dot(lmda))
     m_sin = np.sin(S.m.dot(lmda))
+    # half weights for a meridian at both ends of the grid (e.g. 0 and 360)
+    if np.abs(lmda[-1] - lmda[0]) > (2.0 * np.pi - 0.5 * dlam):
+        weights = xr.ones_like(lmda)
+        weights[[0, -1]] = 0.5
+        m_cos = m_cos * weights
+        m_sin = m_sin * weights
     # integration coefficients for converting to spherical harmonics
     int_coeff = int_fact * S.Plm
 
