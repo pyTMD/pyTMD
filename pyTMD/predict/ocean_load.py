@@ -27,6 +27,9 @@ PROGRAM DEPENDENCIES:
     math.py: Special functions of mathematical physics
 
 UPDATE HISTORY:
+    Updated 12/2026: assign FES spline admittance coefficients to l2 instead
+        of l2b, skip l2b when already represented in l2 nodal corrections, and
+        drop l2b from _admittance_short_period
     Updated 06/2026: moved function to find peaks in a tidal time series
         separated interpolation of admittances from inference functions
         added an admittance function for short-period minor constituents
@@ -366,6 +369,10 @@ def _infer_short_period(
         minor_constituents.extend(["eps2", "eta2"])
     # possibly reduced list of minor constituents
     minor = kwargs["minor"] or minor_constituents
+    # l2b is already accounted for in the nodal corrections of l2
+    # for FES models and whenever l2 is a major constituent
+    if kwargs["corrections"] in ("FES",) or "l2" in ds.tmd.constituents:
+        minor = [m for m in minor if m != "l2b"]
     # angular frequencies for inferred constituents
     omega = pyTMD.constituents.frequency(minor_constituents, **kwargs)
     # only add minor constituents that are not on the list of major values
@@ -416,7 +423,7 @@ def _infer_short_period(
         dmin["lambda2"] = (
             la2[0] * ds["k2"] + la2[1] * ds["n2"] + la2[2] * ds["m2"]
         )
-        dmin["l2b"] = l2[0] * ds["k2"] + l2[1] * ds["n2"] + l2[2] * ds["m2"]
+        dmin["l2"] = l2[0] * ds["k2"] + l2[1] * ds["n2"] + l2[2] * ds["m2"]
         dmin["t2"] = t2[0] * ds["k2"] + t2[1] * ds["n2"] + t2[2] * ds["m2"]
         dmin["eps2"] = 0.53285 * ds["2n2"] - 0.03304 * ds["n2"]
         dmin["eta2"] = -0.0034925 * ds["m2"] + 0.0831707 * ds["k2"]
@@ -794,7 +801,6 @@ def _admittance_short_period(
         "nu2",
         "lambda2",
         "l2",
-        "l2b",
         "t2",
     ]
     # FES models additionally infer eps2 and eta2
@@ -840,8 +846,6 @@ def _admittance_short_period(
     S["lambda2"] = [0, 0, 0, 0, 0.0040, 0.0074, 0, 0]
     # l2: 0.0131 * m2 + 0.0326 * s2
     S["l2"] = [0, 0, 0, 0, 0.0131, 0.0326, 0, 0]
-    # l2b: 0.0033 * m2 + 0.0082 * s2
-    S["l2b"] = [0, 0, 0, 0, 0.0033, 0.0082, 0, 0]
     # t2: 0.0585 * s2
     S["t2"] = [0, 0, 0, 0, 0, 0.0585, 0, 0]
     # update coefficients for FES models
@@ -856,7 +860,7 @@ def _admittance_short_period(
         S["mu2"] = [0, 0, 0, mu2[0], mu2[1], 0, mu2[2], 0]
         S["nu2"] = [0, 0, 0, nu2[0], nu2[1], 0, nu2[2], 0]
         S["lambda2"] = [0, 0, 0, la2[0], la2[1], 0, la2[2], 0]
-        S["l2b"] = [0, 0, 0, l2[0], l2[1], 0, l2[2], 0]
+        S["l2"] = [0, 0, 0, l2[0], l2[1], 0, l2[2], 0]
         S["t2"] = [0, 0, 0, t2[0], t2[1], 0, t2[2], 0]
         # eps2: -0.03304 * n2 + 0.53285 * 2n2
         S["eps2"] = [0, 0, 0, -0.03304, 0, 0, 0, 0.53285]

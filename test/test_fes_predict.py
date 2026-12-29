@@ -17,6 +17,7 @@ PYTHON DEPENDENCIES:
         https://pypi.org/project/timescale/
 
 UPDATE HISTORY:
+    Updated 12/2026: fix FES l2 admittance check and add l2/l2b inference test
     Updated 06/2026: add test to verify short-term admittance calculations
     Updated 11/2025: using new xarray interface for tidal model data
     Updated 10/2025: split directories between validation and model data
@@ -190,7 +191,7 @@ def test_infer_FES2014(directory, corrections):
         dmin["lambda2"] = (
             la2[0] * local["k2"] + la2[1] * local["n2"] + la2[2] * local["m2"]
         )
-        dmin["l2b"] = (
+        dmin["l2"] = (
             l2[0] * local["k2"] + l2[1] * local["n2"] + l2[2] * local["m2"]
         )
         dmin["t2"] = (
@@ -202,6 +203,65 @@ def test_infer_FES2014(directory, corrections):
     # verify that methods provide similar answers
     for constituent in admit.tmd.constituents:
         assert np.allclose(dmin[constituent].values, admit[constituent].values)
+    assert "l2" in admit.tmd.constituents
+    assert "l2b" not in admit.tmd.constituents
+
+# parametrize over correction types and whether l2 is a major constituent
+@pytest.mark.parametrize("corrections", ["FES", "OTIS"])
+@pytest.mark.parametrize("include_l2", [False, True])
+# PURPOSE: verify l2/l2b are not double-counted in short-period inference
+def test_infer_l2_l2b(corrections, include_l2):
+    # equilibrium potential amplitudes (Cartwright & Edden, 1973)
+    eq = {
+        "q1": 0.05018 + 0j,
+        "o1": 0.26216 + 0j,
+        "p1": 0.12203 + 0j,
+        "k1": 0.36878 + 0j,
+        "2n2": 0.01601 + 0j,
+        "n2": 0.12101 + 0j,
+        "m2": 0.63193 + 0j,
+        "s2": 0.29402 + 0j,
+        "k2": 0.07996 + 0j,
+    }
+    if include_l2:
+        eq["l2"] = 0.01786 + 0j
+    ds = xr.Dataset({k: xr.DataArray([v], dims=("x",)) for k, v in eq.items()})
+    t = np.linspace(0.0, 365.25 * 18.6, 5000)
+
+    admit = pyTMD.predict._admittance_short_period(ds, corrections=corrections)
+    tinfer = pyTMD.predict._infer_short_period(t, ds, corrections=corrections)
+    inferred = list(tinfer.attrs["constituents"])
+    admitted = list(admit.coords["constituent"].values)
+
+    expect_l2 = not include_l2
+    expect_l2b = (corrections != "FES") and (not include_l2)
+    assert ("l2" in inferred) is expect_l2
+    assert ("l2b" in inferred) is expect_l2b
+    assert ("l2" in admitted) is expect_l2
+    assert "l2b" not in admitted
+
+    if not include_l2:
+        # combined l2 (via minor_admittance + time_series and via infer_minor)
+        # should match OTIS split l2 + l2b over an 18.6-year nodal cycle
+        otis_split = pyTMD.predict._infer_short_period(
+            t, ds, corrections="OTIS", minor=["l2", "l2b"]
+        )
+        adm_l2 = pyTMD.predict.minor_admittance(
+            ds,
+            corrections=corrections,
+            minor=["l2", "l2b"],
+            infer_long_period=False,
+        )
+        pred_l2 = pyTMD.predict.time_series(
+            t, adm_l2, corrections=corrections
+        )
+        rms_pred = np.sqrt(np.mean((pred_l2.values - otis_split.values) ** 2))
+        assert rms_pred < 5e-4
+        inf_l2 = pyTMD.predict._infer_short_period(
+            t, ds, corrections=corrections, minor=["l2", "l2b"]
+        )
+        rms_inf = np.sqrt(np.mean((inf_l2.values - otis_split.values) ** 2))
+        assert rms_inf < 5e-4
 
 # PURPOSE: test definition file functionality
 @pytest.mark.parametrize("MODEL", ['FES2014'])

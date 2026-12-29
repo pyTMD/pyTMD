@@ -24,6 +24,7 @@ REFERENCES:
         Ocean Tides", Journal of Atmospheric and Oceanic Technology, (2002).
 
 UPDATE HISTORY:
+    Updated 12/2026: fix sign of l2b nodal angle term in nodal_modulation
     Updated 05/2026: use numpy hypot function to calculate magnitudes
         deprecate minor table and arguments table functions
         moved body tide Love/Shida numbers to earth module
@@ -875,7 +876,7 @@ def nodal_modulation(
             )
         elif c in ("l2b",):
             # for when l2 is split into two constituents
-            term1 = 0.441 * sinn
+            term1 = -0.441 * sinn
             term2 = 1.0 + 0.441 * cosn
         elif c in ("k2", "sk4", "2sk6", "kp1") and OTIS_TYPE:
             term1 = -0.3108 * sinn - 0.0324 * sin2n

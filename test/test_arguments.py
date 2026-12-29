@@ -5,6 +5,7 @@ Verify arguments table matches prior arguments array
 Verify nodal corrections match prior estimates
 
 UPDATE HISTORY:
+    Updated 12/2026: add test for l2b nodal corrections in arguments
     Updated 08/2025: add Cartwright and Tayler table with radiational tides
     Updated 04/2025: changed argument for method calculating mean longitudes
     Updated 02/2025: add Doodson (1921) table with missing coefficients
@@ -439,6 +440,11 @@ def test_minor():
 
     # validate arguments between methods
     assert np.allclose(arg, test)
+    # verify l2b nodal corrections match between arguments and minor_arguments
+    u_m, f_m, _ = pyTMD.constituents.minor_arguments(MJD, corrections="OTIS")
+    u_a, f_a, _ = pyTMD.constituents.arguments(MJD, ["l2b"], corrections="OTIS")
+    assert np.allclose(f_a[:, 0], f_m[:, 16])
+    assert np.allclose(u_a[:, 0], u_m[:, 16])
 
 @pytest.mark.parametrize("corrections", ['OTIS', 'FES', 'GOT'])
 @pytest.mark.parametrize("M1", ['Doodson', 'Ray'])
